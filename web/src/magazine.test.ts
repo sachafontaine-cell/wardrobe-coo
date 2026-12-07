@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import { defaultProfile } from './model'
-import { choose, dedupe, iconsFor, issueDue, storiesFor, type Verdict } from './magazine'
-import type { FoundImage } from './google'
+import { choose, dedupe, iconsFor, issueDue, pieceOf, storiesFor, type Verdict } from './magazine'
+import type { Photo } from './photos'
 
 const p = { ...defaultProfile(), styleIcons: ['A', 'B', 'C', 'D', 'E'], lookingFor: '5–7" shorts, up to $100' }
-const img = (q: number, page: string, image = ''): FoundImage => ({ q, title: '', page, source: '', image, thumb: '' })
+const img = (q: number, page: string, image = ''): Photo => ({ q, title: '', page, credit: '', image, thumb: '', portrait: true })
 
 describe('magazine', () => {
   it('rotates three icons per issue', () => {
@@ -12,12 +12,13 @@ describe('magazine', () => {
     expect(iconsFor(p, 1)).toEqual(['D', 'E', 'A'])
     expect(iconsFor({ ...p, styleIcons: ['A', 'B'] }, 4)).toEqual(['A', 'B'])
   })
-  it('builds stories with the budget taken out of the piece', () => {
-    const s = storiesFor(p, 0, '2026-07-10')
-    expect(s.map((x) => x.section)).toEqual(['A', 'B', 'C', 'Shopping for: 5–7" shorts', 'Shopping for: 5–7" shorts', 'Your palette'])
-    expect(s.every((x) => !x.query.includes('$'))).toBe(true)
-    expect(s[0].query).toContain('2026')
-    expect(storiesFor({ ...p, lookingFor: '' }, 0, '2026-07-10')).toHaveLength(4)
+  it('builds stories from icons, the piece and street style', () => {
+    const s = storiesFor(p, 0)
+    expect(s.map((x) => x.section)).toEqual(['A', 'B', 'C', 'Shopping for: shorts', 'Street style'])
+    expect(s[0].commons).toBe('intitle:"A"')
+    expect(s.every((x) => !`${x.commons} ${x.openverse ?? ''}`.includes('$'))).toBe(true)
+    expect(storiesFor({ ...p, lookingFor: '' }, 0)).toHaveLength(4)
+    expect(pieceOf('Linen shirts under $80')).toBe('linen shirts')
   })
   it('drops repeat pages and images, and caps each story', () => {
     const out = dedupe([

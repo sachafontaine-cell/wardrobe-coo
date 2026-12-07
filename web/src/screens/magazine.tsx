@@ -54,12 +54,12 @@ export function Magazine({ profile, saved, onSave, onUnsave, onGetLook, onSetup 
   }
 
   if (ready !== 'ok' && ready !== 'checking' && !issue) {
-    const why = ready === 'gemini' ? 'connect Gemini' : ready === 'google' ? 'connect your Google script' : 'update your Google script for the Magazine'
+    const why = 'connect Gemini'
     return (
       <div class="mag">
         {head}
         <div class="main"><div class="card card-pad stack" style={{ gap: 10 }}>
-          <div>To start your magazine, {why} in Profile. It takes a couple of minutes.</div>
+          <div>To start your magazine, {why} in Profile.</div>
           <button class="btn btn-primary btn-sm press" onClick={onSetup}>Open Profile</button>
         </div></div>
       </div>
@@ -89,7 +89,6 @@ export function Magazine({ profile, saved, onSave, onUnsave, onGetLook, onSetup 
           <div class="mag-end stack">
             <div class="headline">That's the issue.</div>
             <div class="muted">{build.building ? build.status : build.error || `Next issue ${prettyDate(next)}.`}</div>
-            {ready === 'script' && <button class="link" onClick={onSetup}>Update your Google script for new issues</button>}
             {!build.building && ready === 'ok' && <button class="btn btn-secondary btn-sm press" onClick={() => ensureIssue(profile, true)}>New issue now</button>}
           </div>
         } />

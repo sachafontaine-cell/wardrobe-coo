@@ -1,10 +1,10 @@
-import { useEffect, useRef, useState } from 'preact/hooks'
+import { useRef, useState } from 'preact/hooks'
 import { type AppData, type Profile as ProfileData, profileOf } from '../model'
 import { SECTIONS, SectionSheet } from './profileSections'
 import { nextReviewDate } from '../review'
 import { prettyDate } from '../dates'
 import { MODEL_LOGIC, pickModel, tagLog, testGemini, workingModel } from '../gemini'
-import { APPS_SCRIPT, SCRIPT_VERSION, connectGoogle, disconnectGoogle, scriptVersion } from '../google'
+import { APPS_SCRIPT, connectGoogle, disconnectGoogle } from '../google'
 import { getSettings, setSettings, useSettings } from '../settings'
 import { Crest } from '../ui'
 
@@ -58,7 +58,6 @@ export function Profile({ data, version, onCheckUpdate, onExport, onImport, onBa
 
       <GeminiCard connected={!!s.geminiKey} model={s.geminiModel} />
       <GoogleCard email={s.google?.email} connected={!!s.google} onConnected={onConnected} />
-      <MagazinePhotos connected={!!s.braveKey} />
 
       <div class="card card-pad stack" style={{ gap: 10 }}>
         <div style={{ fontWeight: 600 }}>Backup &amp; restore</div>
@@ -143,38 +142,6 @@ function GeminiCard({ connected, model }: { connected: boolean; model?: string }
   )
 }
 
-function MagazinePhotos({ connected }: { connected: boolean }) {
-  const [key, setKey] = useState('')
-  return (
-    <div class="card card-pad stack" style={{ gap: 10 }}>
-      <div class="row">
-        <div class="grow" style={{ fontWeight: 600 }}>Brave · Magazine photos</div>
-        {connected && <span class="status-ok" style={{ fontSize: 14 }}>✓ Connected</span>}
-      </div>
-      {connected ? (
-        <>
-          <div class="muted">The Magazine searches real photos with Brave. Your key is stored only on this phone.</div>
-          <div><button class="link" onClick={() => setSettings({ braveKey: undefined })}>Remove key</button></div>
-        </>
-      ) : (
-        <>
-          <div class="muted">Optional. Without it, Magazine photos come from article previews, so there are fewer of them.</div>
-          <ol class="steps">
-            <li>Sign up at <a href="https://brave.com/search/api/" target="_blank" rel="noopener">brave.com/search/api</a>. It has free monthly credit, and may ask for a card.</li>
-            <li>Create an API key and copy it.</li>
-            <li>Paste it here.</li>
-          </ol>
-          <div class="row" style={{ gap: 8 }}>
-            <input class="field grow" placeholder="Paste Brave API key" value={key} autoComplete="off" spellcheck={false}
-              onInput={(e) => setKey((e.target as HTMLInputElement).value)} />
-            <button class="btn btn-primary btn-sm press" disabled={!key.trim()} onClick={() => { setSettings({ braveKey: key.trim() }); setKey('') }}>Save</button>
-          </div>
-        </>
-      )}
-    </div>
-  )
-}
-
 function UpdateCheck({ version, onCheck }: { version: string; onCheck: () => Promise<boolean> }) {
   const [msg, setMsg] = useState('')
   return (
@@ -216,8 +183,6 @@ function GoogleCard({ connected, email, onConnected }: { connected: boolean; ema
   const [msg, setMsg] = useState('')
   const [busy, setBusy] = useState(false)
   const [copied, setCopied] = useState(false)
-  const [version, setVersion] = useState<number>()
-  useEffect(() => { if (connected) scriptVersion().then(setVersion).catch(() => {}) }, [connected])
   const connect = async () => {
     setBusy(true); setMsg('Connecting…')
     const err = await connectGoogle(url)
@@ -235,18 +200,7 @@ function GoogleCard({ connected, email, onConnected }: { connected: boolean; ema
       </div>
       {connected ? (
         <>
-          <div class="muted">{email ? `${email}. ` : ''}Reads today's events to dress you for them, and finds Magazine photos.</div>
-          {version !== undefined && version < SCRIPT_VERSION && (
-            <>
-              <div style={{ fontWeight: 600 }}>Update the script for the Magazine</div>
-              <ol class="steps">
-                <li><button class="link" onClick={copy}>{copied ? 'Copied ✓' : 'Copy the new script'}</button></li>
-                <li>Open your project at <a href="https://script.google.com/home" target="_blank" rel="noopener">script.google.com</a>. Select all the old code, paste, then Save.</li>
-                <li><b>Deploy → Manage deployments →</b> pencil icon → Version: <b>New version</b> → <b>Deploy</b>. The URL stays the same, so nothing to paste here.</li>
-              </ol>
-              <div><button class="link" disabled={busy} onClick={() => { setBusy(true); scriptVersion().then(setVersion).catch(() => setMsg("Couldn't reach the script.")).finally(() => setBusy(false)) }}>Check again</button></div>
-            </>
-          )}
+          <div class="muted">{email ? `${email}. ` : ''}Reads today's events to dress you for them.</div>
           <div><button class="link" onClick={disconnectGoogle}>Disconnect</button></div>
           {msg && <div class="muted">{msg}</div>}
         </>

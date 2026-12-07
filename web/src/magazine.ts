@@ -1,10 +1,10 @@
 // Magazine: a fresh issue of real outfit photos every few days, picked for Sacha's
-// style. Photos are found by Brave image search (or article previews without a key),
-// checked by Gemini against the profile, and shown from their own sites: the issue
-// keeps links and captions only, never copies of the photos.
+// style. Openly licensed photos come straight from Wikimedia Commons and Openverse
+// (no keys, no Google script), Gemini checks each against the profile, and every look
+// credits its photographer and links to the photo's own page.
 import { type Look, type Profile } from './model'
 import { GeminiError, generate, parseLoose, withModels } from './gemini'
-import { type FoundImage, SCRIPT_VERSION, pagePreviews, scriptVersion, searchImages } from './google'
+import { type Photo, commons, openverse, withThumbs } from './photos'
 import { cacheGet, cacheSet, getSettings } from './settings'
 import { daysBetween, todayStr } from './dates'
 
@@ -12,7 +12,7 @@ export const ISSUE_DAYS = 3
 export const ISSUE_SIZE = 12
 
 export interface Issue { n: number; built: string; looks: Look[] }
-export interface Story { section: string; query: string }
+export interface Story { section: string; commons: string; openverse?: string }
 
 const KEY = 'magazine'
 export const getIssue = (): Issue | undefined => cacheGet<Issue>(KEY)
@@ -28,29 +28,31 @@ export function iconsFor(p: Profile, n: number): string[] {
   return [0, 1, 2].map((k) => all[(n * 3 + k) % all.length])
 }
 
-/** The issue's stories: icons, the piece being shopped for, and an everyday look. Plain searches, no AI needed. */
-export function storiesFor(p: Profile, n: number, today = todayStr()): Story[] {
-  const year = today.slice(0, 4)
-  const sea = season(today)
-  const out: Story[] = iconsFor(p, n).map((who) => ({ section: who, query: `${who} street style ${year} outfit` }))
-  const piece = p.lookingFor.replace(/,?\s*(up to|under|max|budget)?\s*\$\s*\d[\d,]*.*$/i, '').trim()
-  if (piece) {
-    out.push({ section: `Shopping for: ${piece}`, query: `men's ${piece} outfit street style over 40` })
-    out.push({ section: `Shopping for: ${piece}`, query: `men's ${piece} ${sea} outfit ${p.coreColors.slice(0, 2).join(' ')}` })
-  }
-  const mood = n % 2 ? 'smart casual weekend' : 'relaxed tailoring'
-  out.push({ section: 'Your palette', query: `men's ${mood} ${sea} outfit ${p.coreColors.slice(0, 3).join(' ')} over 40` })
+/** Letters and spaces only, for a search box. */
+const plain = (t: string) => t.replace(/[^\p{L}\s]/gu, ' ').replace(/\s+/g, ' ').trim()
+
+/** What he's shopping for, without the budget or sizes: "5–7\" shorts, up to $100" → "shorts". */
+export function pieceOf(lookingFor: string): string {
+  return plain(lookingFor.replace(/,?\s*(up to|under|max|budget)?\s*\$\s*\d[\d,]*.*$/i, '')).toLowerCase()
+}
+
+/** The issue's stories: three icons, the piece he's shopping for, and street style. Plain searches, no AI needed. */
+export function storiesFor(p: Profile, n: number): Story[] {
+  const out: Story[] = iconsFor(p, n).map((who) => ({ section: who, commons: `intitle:"${plain(who)}"`, openverse: plain(who) }))
+  const piece = pieceOf(p.lookingFor)
+  if (piece) out.push({ section: `Shopping for: ${piece}`, commons: `men ${piece} fashion`, openverse: `men ${piece} street style` })
+  out.push({ section: 'Street style', commons: n % 2 ? 'intitle:"street style" men' : 'intitle:"Pitti Uomo"' })
   return out
 }
 
 const normUrl = (u: string) => u.replace(/^https?:\/\/(www\.)?/, '').replace(/[?#].*$/, '').replace(/\/$/, '')
 
 /** One candidate per page and image, at most `perStory` per story. */
-export function dedupe(found: FoundImage[], perStory = 6): FoundImage[] {
+export function dedupe(found: Photo[], perStory = 8): Photo[] {
   const seen = new Set<string>()
   const count = new Map<number, number>()
   return found.filter((f) => {
-    const keys = [f.page, f.image].filter(Boolean).map(normUrl)
+    const keys = [f.page, f.image, f.thumb].filter(Boolean).map(normUrl)
     if (keys.some((k) => seen.has(k))) return false
     if ((count.get(f.q) ?? 0) >= perStory) return false
     keys.forEach((k) => seen.add(k))
@@ -86,22 +88,22 @@ function styleBrief(p: Profile): string {
 }
 
 /** Gemini looks at each thumbnail (or title) and says whether it suits Sacha, and why. */
-async function judge(key: string, model: string, p: Profile, cands: FoundImage[], stories: Story[]): Promise<Verdict[]> {
+async function judge(key: string, model: string, p: Profile, cands: Photo[], stories: Story[]): Promise<Verdict[]> {
   const parts: object[] = [{ text: `You are the editor of Sacha's personal style magazine. For each numbered candidate photo, decide if it is a real, clear photo of a man's full or three-quarter OUTFIT that Sacha could wear and that suits him.
 
 ${styleBrief(p)}
 
-Reject: no person or outfit visible, collages, product flat-lays, text-heavy graphics, women's looks, red-carpet gowns or costumes, loud colors or patterns, off-palette near the face, logos, anything boxy, anything that breaks a hard no, and duplicates of the same photo.
+Reject: no person or outfit visible, face-only crops, collages, product flat-lays, text-heavy graphics, women's looks, costumes, tuxedos and other black tie, loud colors or patterns, off-palette near the face, logos, anything boxy, anything that breaks a hard no, and duplicates of the same photo.
 Score 0-10 for how well it suits him (palette 40%, fit 25%, wearable for his life 20%, timeless 15%).
 caption: one sentence, max 18 words, saying why it suits him or the one swap that would make it his (e.g. "Swap the white tee for cream").
 pieces: the 2-5 garments and shoes worn, plainly named with color (e.g. "olive overshirt").
 who: the man's name only if the candidate's story is about him and it is clearly him; else omit.
 
-If a candidate has no photo attached, judge from its title and site alone: keep it only if the title clearly describes a suitable men's outfit, and score it at most 7.
+Event and premiere photos are fine when the outfit is something he could wear (a suit, a jacket and trousers, smart casual); prefer everyday looks. If a candidate has no photo attached, judge from its title alone: keep it only if the title clearly describes a suitable men's outfit, and score it at most 6.
 
 Answer only JSON: {"looks":[{"i":0,"keep":true,"score":8,"caption":"…","pieces":["…"],"who":"…"}]} with one entry per candidate.` }]
   cands.forEach((c, i) => {
-    parts.push({ text: `Candidate ${i} (story: ${stories[c.q]?.section ?? ''}; page title: ${c.title.slice(0, 120)}; site: ${c.source})` })
+    parts.push({ text: `Candidate ${i} (story: ${stories[c.q]?.section ?? ''}; title: ${c.title.slice(0, 120)})` })
     if (c.data && c.mime) parts.push({ inline_data: { mime_type: c.mime, data: c.data } })
   })
   const body = { contents: [{ role: 'user', parts }], generationConfig: { temperature: 0.2, responseMimeType: 'application/json' } }
@@ -121,43 +123,34 @@ Answer only JSON: {"looks":[{"i":0,"keep":true,"score":8,"caption":"…","pieces
   }))
 }
 
-/** Without a Brave key: Gemini searches the web for articles showing each story's look. */
-async function findArticles(key: string, model: string, stories: Story[]): Promise<{ url: string; q: number }[]> {
-  const out: { url: string; q: number }[] = []
-  for (const [q, s] of stories.entries()) {
-    const body = {
-      contents: [{ role: 'user', parts: [{ text: `Find 3 recent articles or street-style pages with photos of this men's look: ${s.query}. List their titles.` }] }],
-      tools: [{ google_search: {} }],
-    }
-    try {
-      const j = await withModels(key, model, (m) => generate(key, m, body, { timeoutMs: 60000 }))
-      const chunks: { web?: { uri?: string } }[] = j?.candidates?.[0]?.groundingMetadata?.groundingChunks ?? []
-      chunks.map((c) => c.web?.uri).filter(Boolean).slice(0, 4).forEach((url) => out.push({ url: url!, q }))
-    } catch { /* skip this story */ }
-  }
-  return out
-}
-
-export interface BuildOpts { geminiKey: string; model: string; braveKey?: string; onStatus?: (s: string) => void }
+export interface BuildOpts { geminiKey: string; model: string; onStatus?: (s: string) => void }
 
 /** Builds a new issue and saves it. */
 export async function buildIssue(p: Profile, o: BuildOpts, today = todayStr()): Promise<Issue> {
   const prev = getIssue()
   const n = (prev?.n ?? 0) + 1
-  const stories = storiesFor(p, n, today)
+  const stories = storiesFor(p, n)
   o.onStatus?.('Finding photos…')
-  let found: FoundImage[]
-  if (o.braveKey) {
-    found = await searchImages(stories.map((s) => s.query), o.braveKey, 8)
-  } else {
-    const arts = await findArticles(o.geminiKey, o.model, stories)
-    const prevs = await pagePreviews(arts.map((a) => a.url))
-    found = prevs.map((f) => ({ ...f, q: arts[f.q]?.q ?? 0 }))
-  }
-  const cands = dedupe(found.filter((f) => f.data || !o.braveKey))
-  if (!cands.length) throw new Error('No photos came back. Try again later.')
+  const found = (await Promise.all(stories.flatMap((st, q) => [
+    commons(q, st.commons).catch(() => [] as Photo[]),
+    st.openverse ? openverse(q, st.openverse) : Promise.resolve([] as Photo[]),
+  ]))).flat()
+  // Portrait photos show outfits best; shuffle the rest so issues differ.
+  const ordered = found.map((f) => ({ f, r: (f.portrait ? 0 : 1) + Math.random() * 0.9 })).sort((x, y) => x.r - y.r).map((x) => x.f)
+  const pool = dedupe(ordered)
+  if (!pool.length) throw new Error('No photos came back. Check your connection and try again.')
+  o.onStatus?.(`Looking at ${pool.length} photos…`)
+  const cands = dedupe((await withThumbs(pool)).filter((c) => c.data))
+  if (!cands.length) throw new Error('The photos wouldn\'t load. Try again later.')
   o.onStatus?.(`Picking the best of ${cands.length} photos…`)
-  const verdicts = await judge(o.geminiKey, o.model, p, cands, stories)
+  const verdicts: Verdict[] = []
+  for (let k = 0; k < cands.length; k += 16) {
+    const batch = cands.slice(k, k + 16)
+    try {
+      const v = await judge(o.geminiKey, o.model, p, batch, stories)
+      verdicts.push(...v.map((x) => ({ ...x, i: x.i + k })))
+    } catch (e) { if (!verdicts.length && k + 16 >= cands.length) throw e }
+  }
   const picked = choose(verdicts, (i) => cands[i].q)
   if (!picked.length) throw new Error('None of the photos suited you this time. Try again later.')
   const looks: Look[] = picked.map((v) => {
@@ -165,7 +158,7 @@ export async function buildIssue(p: Profile, o: BuildOpts, today = todayStr()): 
     const section = stories[c.q]?.section ?? ''
     return {
       id: `${today}-${n}-${v.i}`, section: v.who && !section.startsWith('Shopping') ? v.who : section,
-      image: c.image, thumb: c.thumb, page: c.page, source: c.source.replace(/^www\./, ''), caption: v.caption, pieces: v.pieces, who: v.who,
+      image: c.image, thumb: c.thumb, page: c.page, source: c.credit, caption: v.caption, pieces: v.pieces, who: v.who,
     }
   })
   const issue: Issue = { n, built: today, looks }
@@ -189,26 +182,14 @@ const set = (s: Partial<BuildState>) => { state = { ...state, ...s }; listeners.
 export const buildState = () => state
 export function onBuild(l: () => void): () => void { listeners.add(l); return () => { listeners.delete(l) } }
 
-/** 'ok', or what's missing before the Magazine can work. */
-export type Ready = 'ok' | 'gemini' | 'google' | 'script'
-let checked: { url: string; v: number } | undefined = cacheGet('scriptVersion')
+/** 'ok', or what's missing before the Magazine can work. Only Gemini is needed. */
+export type Ready = 'ok' | 'gemini'
 export async function readiness(): Promise<Ready> {
   const s = getSettings()
-  if (!s.geminiKey || !s.geminiModel) return 'gemini'
-  if (!s.google) return 'google'
-  if (checked?.url !== s.google.url || checked.v < SCRIPT_VERSION) {
-    try { checked = { url: s.google.url, v: await scriptVersion() }; cacheSet('scriptVersion', checked) } catch { return 'ok' } // offline: try the build anyway
-  }
-  return checked.v >= SCRIPT_VERSION ? 'ok' : 'script'
+  return s.geminiKey && s.geminiModel ? 'ok' : 'gemini'
 }
 
-const friendly = (e: unknown): string => {
-  const m = String((e as Error)?.message ?? e)
-  if (m.includes('bad_key')) return 'Brave didn\'t accept your key. Check it in Profile > Magazine photos.'
-  if (m.includes('unknown_action')) return 'Your Google script needs the Magazine update. See Profile > Google Calendar.'
-  if (m.includes('denied')) return 'Your Google script was re-paired elsewhere. Reconnect it in Profile.'
-  return m || 'Couldn\'t build the issue.'
-}
+const friendly = (e: unknown): string => String((e as Error)?.message ?? e) || 'Couldn\'t build the issue.'
 
 /** Builds a new issue if one is due (or if forced). Safe to call often. */
 export async function ensureIssue(p: Profile, force = false): Promise<void> {
@@ -217,7 +198,7 @@ export async function ensureIssue(p: Profile, force = false): Promise<void> {
   const s = getSettings()
   set({ building: true, status: 'Starting your new issue…', error: '' })
   try {
-    await buildIssue(p, { geminiKey: s.geminiKey!, model: s.geminiModel!, braveKey: s.braveKey, onStatus: (status) => set({ status }) })
+    await buildIssue(p, { geminiKey: s.geminiKey!, model: s.geminiModel!, onStatus: (status) => set({ status }) })
     set({ building: false, status: '', error: '' })
   } catch (e) {
     set({ building: false, status: '', error: friendly(e) })
