@@ -8,6 +8,8 @@ export interface Settings {
   /** Which model-choice logic picked geminiModel. */
   modelLogic?: number
   google?: GoogleLink
+  /** The Magazine's photo helper script (fetches web pages and photos). */
+  fetcher?: GoogleLink
   setupHidden?: boolean
 }
 

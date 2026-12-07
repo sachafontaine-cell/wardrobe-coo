@@ -81,10 +81,19 @@ async function small(url: string, max = 448): Promise<{ mime: string; data: stri
   try {
     const r = await fetch(url, { signal: ctl.signal })
     if (!r.ok) return undefined
-    let blob = await r.blob()
-    if (!blob.type.startsWith('image/')) return undefined
+    return await shrink(await r.blob(), max)
+  } catch { return undefined } finally { clearTimeout(t) }
+}
+
+/** Shrinks a photo to a small JPEG and returns it as base64. */
+export async function shrink(blob: Blob, max = 448): Promise<{ mime: string; data: string; w?: number; h?: number } | undefined> {
+  let w: number | undefined, h: number | undefined
+  try {
+    if (!blob.type.startsWith('image/') || blob.type.includes('svg')) return undefined
     if (typeof createImageBitmap === 'function' && typeof document !== 'undefined') {
       const bmp = await createImageBitmap(blob)
+      w = bmp.width; h = bmp.height
+      if (w < 300 || h < 300) return undefined
       const s = Math.min(1, max / Math.max(bmp.width, bmp.height))
       const c = document.createElement('canvas')
       c.width = Math.round(bmp.width * s); c.height = Math.round(bmp.height * s)
@@ -97,8 +106,8 @@ async function small(url: string, max = 448): Promise<{ mime: string; data: stri
       fr.onerror = () => rej(fr.error)
       fr.readAsDataURL(blob)
     })
-    return { mime: blob.type || 'image/jpeg', data }
-  } catch { return undefined } finally { clearTimeout(t) }
+    return { mime: blob.type || 'image/jpeg', data, w, h }
+  } catch { return undefined }
 }
 
 /** Adds the small JPEG to each photo, a few at a time. */
@@ -109,7 +118,7 @@ export async function withThumbs(list: Photo[], parallel = 6): Promise<Photo[]> 
     while (next < out.length) {
       const i = next++
       const s = await small(out[i].thumb)
-      if (s) out[i] = { ...out[i], ...s }
+      if (s) out[i] = { ...out[i], mime: s.mime, data: s.data }
     }
   }))
   return out

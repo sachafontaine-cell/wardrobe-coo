@@ -1,5 +1,6 @@
 // Magazine: swipe left and right through this issue's looks. Heart saves a look;
 // "Get this look" opens Ask to match your closet and shop the missing pieces.
+import { useSettings } from '../settings'
 import type { ComponentChildren } from 'preact'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import type { Look, Profile } from '../model'
@@ -24,6 +25,7 @@ function useBuild() {
 export function Magazine({ profile, saved, onSave, onUnsave, onGetLook, onSetup }: Props) {
   const build = useBuild()
   const [ready, setReady] = useState<Ready | 'checking'>('checking')
+  const settings = useSettings()
   const [showSaved, setShowSaved] = useState(false)
   const issue = getIssue()
 
@@ -72,7 +74,7 @@ export function Magazine({ profile, saved, onSave, onUnsave, onGetLook, onSetup 
         {head}
         <div class="main"><div class="card card-pad stack" style={{ gap: 10 }}>
           {build.building || ready === 'checking'
-            ? <><div style={{ fontWeight: 600 }}>Putting together your first issue</div><div class="muted">{build.status || 'Getting ready…'} This takes about a minute.</div></>
+            ? <><div style={{ fontWeight: 600 }}>Putting together your first issue</div><div class="muted">{build.status || 'Getting ready…'} This takes a minute or two.</div></>
             : <><div>{build.error || 'Your first issue is ready to build.'}</div>
               <button class="btn btn-primary btn-sm press" onClick={() => ensureIssue(profile, true)}>{build.error ? 'Try again' : 'Build it now'}</button></>}
         </div></div>
@@ -90,6 +92,7 @@ export function Magazine({ profile, saved, onSave, onUnsave, onGetLook, onSetup 
             <div class="headline">That's the issue.</div>
             <div class="muted">{build.building ? build.status : build.error || `Next issue ${prettyDate(next)}.`}</div>
             {!build.building && ready === 'ok' && <button class="btn btn-secondary btn-sm press" onClick={() => ensureIssue(profile, true)}>New issue now</button>}
+            {!settings.fetcher && <button class="link" onClick={() => { onSetup(); setTimeout(() => document.getElementById('photo-helper')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 150) }}>Get street-style and magazine photos</button>}
           </div>
         } />
     </div>

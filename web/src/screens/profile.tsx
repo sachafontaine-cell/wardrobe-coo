@@ -1,3 +1,4 @@
+import { FETCH_SCRIPT, connectFetcher, disconnectFetcher } from '../fetcher'
 import { useRef, useState } from 'preact/hooks'
 import { type AppData, type Profile as ProfileData, profileOf } from '../model'
 import { SECTIONS, SectionSheet } from './profileSections'
@@ -58,6 +59,7 @@ export function Profile({ data, version, onCheckUpdate, onExport, onImport, onBa
 
       <GeminiCard connected={!!s.geminiKey} model={s.geminiModel} />
       <GoogleCard email={s.google?.email} connected={!!s.google} onConnected={onConnected} />
+      <PhotoHelperCard connected={!!s.fetcher} />
 
       <div class="card card-pad stack" style={{ gap: 10 }}>
         <div style={{ fontWeight: 600 }}>Backup &amp; restore</div>
@@ -207,6 +209,55 @@ function GoogleCard({ connected, email, onConnected }: { connected: boolean; ema
       ) : (
         <>
           <div class="muted">Reads today's events, and adds weekly Drive backups. A small script in your own Google account. Easiest on a computer: open this app's link there.</div>
+          <ol class="steps">
+            <li><button class="link" onClick={copy}>{copied ? 'Copied ✓' : 'Copy the script'}</button></li>
+            <li>Open <a href="https://script.google.com/home/projects/create" target="_blank" rel="noopener">script.google.com</a> (new project). Select all, paste, then Save.</li>
+            <li><b>Deploy → New deployment →</b> gear icon → <b>Web app</b>. Execute as <b>Me</b>, access <b>Anyone</b>. Deploy.</li>
+            <li>Authorize: pick your account → <b>Advanced → Go to project → Allow</b>. Copy the <b>Web app URL</b>.</li>
+            <li>Paste it here on your phone.</li>
+          </ol>
+          <div class="row" style={{ gap: 8 }}>
+            <input class="field grow" placeholder="https://script.google.com/macros/s/…/exec" value={url} autoComplete="off" spellcheck={false}
+              onInput={(e) => setUrl((e.target as HTMLInputElement).value)} />
+            <button class="btn btn-primary btn-sm press" disabled={busy || !url.trim()} onClick={connect}>Connect</button>
+          </div>
+          {msg && <div class="muted">{msg}</div>}
+        </>
+      )}
+    </div>
+  )
+}
+
+/** One-time setup for the Magazine's photo helper. The script never needs changing after this. */
+function PhotoHelperCard({ connected }: { connected: boolean }) {
+  const [url, setUrl] = useState('')
+  const [msg, setMsg] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [copied, setCopied] = useState(false)
+  const connect = async () => {
+    setBusy(true); setMsg('Connecting…')
+    const err = await connectFetcher(url)
+    setMsg(err || 'Connected. Your next issue will include street-style and magazine photos.'); setBusy(false)
+    if (!err) setUrl('')
+  }
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(FETCH_SCRIPT); setCopied(true); setTimeout(() => setCopied(false), 2500) } catch { setMsg("Couldn't copy. Open this app on a computer to copy the script.") }
+  }
+  return (
+    <div class="card card-pad stack" style={{ gap: 10 }} id="photo-helper">
+      <div class="row">
+        <div class="grow" style={{ fontWeight: 600 }}>Magazine photos</div>
+        {connected && <span class="status-ok" style={{ fontSize: 14 }}>✓ Connected</span>}
+      </div>
+      {connected ? (
+        <>
+          <div class="muted">Adds recent street-style and magazine photos to each issue. Nothing to update, ever.</div>
+          <div><button class="link" onClick={() => { disconnectFetcher(); setMsg('') }}>Disconnect</button></div>
+          {msg && <div class="muted">{msg}</div>}
+        </>
+      ) : (
+        <>
+          <div class="muted">Optional, one time: a small script in your Google account opens street-style and magazine pages for your issues. It never reads your Google data and never needs updating. Easiest on a computer: open this app's link there.</div>
           <ol class="steps">
             <li><button class="link" onClick={copy}>{copied ? 'Copied ✓' : 'Copy the script'}</button></li>
             <li>Open <a href="https://script.google.com/home/projects/create" target="_blank" rel="noopener">script.google.com</a> (new project). Select all, paste, then Save.</li>

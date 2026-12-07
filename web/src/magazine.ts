@@ -5,6 +5,7 @@
 import { type Look, type Profile } from './model'
 import { GeminiError, generate, parseLoose, withModels } from './gemini'
 import { type Photo, commons, openverse, withThumbs } from './photos'
+import { editorialPhotos } from './editorial'
 import { cacheGet, cacheSet, getSettings } from './settings'
 import { daysBetween, todayStr } from './dates'
 
@@ -12,7 +13,8 @@ export const ISSUE_DAYS = 3
 export const ISSUE_SIZE = 12
 
 export interface Issue { n: number; built: string; looks: Look[] }
-export interface Story { section: string; commons: string; openverse?: string }
+/** A story's searches: Commons and Openverse need no setup; `web` runs only with the photo helper script. */
+export interface Story { section: string; commons: string; openverse?: string; web: string; icon?: boolean }
 
 const KEY = 'magazine'
 export const getIssue = (): Issue | undefined => cacheGet<Issue>(KEY)
@@ -37,11 +39,13 @@ export function pieceOf(lookingFor: string): string {
 }
 
 /** The issue's stories: three icons, the piece he's shopping for, and street style. Plain searches, no AI needed. */
-export function storiesFor(p: Profile, n: number): Story[] {
-  const out: Story[] = iconsFor(p, n).map((who) => ({ section: who, commons: `intitle:"${plain(who)}"`, openverse: plain(who) }))
+export function storiesFor(p: Profile, n: number, today = todayStr()): Story[] {
+  const year = today.slice(0, 4)
+  const sea = season(today)
+  const out: Story[] = iconsFor(p, n).map((who) => ({ section: who, icon: true, commons: `intitle:"${plain(who)}"`, openverse: plain(who), web: `${plain(who)} street style outfit ${year}, off duty, not red carpet` }))
   const piece = pieceOf(p.lookingFor)
-  if (piece) out.push({ section: `Shopping for: ${piece}`, commons: `men ${piece} fashion`, openverse: `men ${piece} street style` })
-  out.push({ section: 'Street style', commons: n % 2 ? 'intitle:"street style" men' : 'intitle:"Pitti Uomo"' })
+  if (piece) out.push({ section: `Shopping for: ${piece}`, commons: `men ${piece} fashion`, openverse: `men ${piece} street style`, web: `men's ${piece} outfits ${sea} ${year}, men over 40` })
+  out.push({ section: 'Street style', commons: n % 2 ? 'intitle:"street style" men' : 'intitle:"Pitti Uomo"', web: `men's street style ${sea} ${year}, ${p.coreColors.slice(0, 2).join(' and ')}, smart casual` })
   return out
 }
 
@@ -97,7 +101,7 @@ Reject: no person or outfit visible, face-only crops, collages, product flat-lay
 Score 0-10 for how well it suits him (palette 40%, fit 25%, wearable for his life 20%, timeless 15%).
 caption: one sentence, max 18 words, saying why it suits him or the one swap that would make it his (e.g. "Swap the white tee for cream").
 pieces: the 2-5 garments and shoes worn, plainly named with color (e.g. "olive overshirt").
-who: the man's name only if the candidate's story is about him and it is clearly him; else omit.
+who: the story's man's name only if the candidate's title names him; else omit.
 
 Event and premiere photos are fine when the outfit is something he could wear (a suit, a jacket and trousers, smart casual); prefer everyday looks. If a candidate has no photo attached, judge from its title alone: keep it only if the title clearly describes a suitable men's outfit, and score it at most 6.
 
@@ -123,24 +127,27 @@ Answer only JSON: {"looks":[{"i":0,"keep":true,"score":8,"caption":"…","pieces
   }))
 }
 
-export interface BuildOpts { geminiKey: string; model: string; onStatus?: (s: string) => void }
+export interface BuildOpts { geminiKey: string; model: string; helper?: boolean; onStatus?: (s: string) => void }
 
 /** Builds a new issue and saves it. */
 export async function buildIssue(p: Profile, o: BuildOpts, today = todayStr()): Promise<Issue> {
   const prev = getIssue()
   const n = (prev?.n ?? 0) + 1
-  const stories = storiesFor(p, n)
+  const stories = storiesFor(p, n, today)
   o.onStatus?.('Finding photos…')
-  const found = (await Promise.all(stories.flatMap((st, q) => [
-    commons(q, st.commons).catch(() => [] as Photo[]),
-    st.openverse ? openverse(q, st.openverse) : Promise.resolve([] as Photo[]),
-  ]))).flat()
-  // Portrait photos show outfits best; shuffle the rest so issues differ.
-  const ordered = found.map((f) => ({ f, r: (f.portrait ? 0 : 1) + Math.random() * 0.9 })).sort((x, y) => x.r - y.r).map((x) => x.f)
-  const pool = dedupe(ordered)
+  const [web, ...open] = await Promise.all([
+    o.helper ? editorialPhotos(o.geminiKey, o.model, stories.map((st, q) => ({ q, text: st.web }))).catch(() => [] as Photo[]) : Promise.resolve([] as Photo[]),
+    ...stories.flatMap((st, q) => [
+      commons(q, st.commons).catch(() => [] as Photo[]),
+      st.openverse ? openverse(q, st.openverse) : Promise.resolve([] as Photo[]),
+    ]),
+  ])
+  // Editorial photos first; then portrait photos, which show outfits best; shuffled so issues differ.
+  const ordered = [...web, ...open.flat()].map((f) => ({ f, r: (f.data ? 0 : 2) + (f.portrait ? 0 : 1) + Math.random() * 0.9 })).sort((x, y) => x.r - y.r).map((x) => x.f)
+  const pool = dedupe(ordered, web.length ? 10 : 8)
   if (!pool.length) throw new Error('No photos came back. Check your connection and try again.')
   o.onStatus?.(`Looking at ${pool.length} photos…`)
-  const cands = dedupe((await withThumbs(pool)).filter((c) => c.data))
+  const cands = [...pool.filter((c) => c.data), ...(await withThumbs(pool.filter((c) => !c.data))).filter((c) => c.data)]
   if (!cands.length) throw new Error('The photos wouldn\'t load. Try again later.')
   o.onStatus?.(`Picking the best of ${cands.length} photos…`)
   const verdicts: Verdict[] = []
@@ -157,7 +164,7 @@ export async function buildIssue(p: Profile, o: BuildOpts, today = todayStr()): 
     const c = cands[v.i]
     const section = stories[c.q]?.section ?? ''
     return {
-      id: `${today}-${n}-${v.i}`, section: v.who && !section.startsWith('Shopping') ? v.who : section,
+      id: `${today}-${n}-${v.i}`, section: stories[c.q]?.icon && !v.who ? 'Street style' : section,
       image: c.image, thumb: c.thumb, page: c.page, source: c.credit, caption: v.caption, pieces: v.pieces, who: v.who,
     }
   })
@@ -198,7 +205,7 @@ export async function ensureIssue(p: Profile, force = false): Promise<void> {
   const s = getSettings()
   set({ building: true, status: 'Starting your new issue…', error: '' })
   try {
-    await buildIssue(p, { geminiKey: s.geminiKey!, model: s.geminiModel!, onStatus: (status) => set({ status }) })
+    await buildIssue(p, { geminiKey: s.geminiKey!, model: s.geminiModel!, helper: !!s.fetcher, onStatus: (status) => set({ status }) })
     set({ building: false, status: '', error: '' })
   } catch (e) {
     set({ building: false, status: '', error: friendly(e) })
