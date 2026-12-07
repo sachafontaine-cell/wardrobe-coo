@@ -124,8 +124,8 @@ export async function findPages(key: string, model: string, searches: { q: numbe
       const chunks: { web?: { uri?: string; title?: string } }[] = j?.candidates?.[0]?.groundingMetadata?.groundingChunks ?? []
       const all = chunks.filter((c) => c.web?.uri)
       const mags = all.filter((c) => isMagazine(c.web?.title ?? ''))
-      ;(mags.length ? mags : all).slice(0, perStory).forEach((c) => out.push({ url: c.web!.uri!, q: s.q, site: c.web?.title ?? '', magazine: isMagazine(c.web?.title ?? '') }))
-    } catch { /* skip this story */ }
+      ;[...mags, ...all.filter((c) => !mags.includes(c))].slice(0, perStory + 1).forEach((c) => out.push({ url: c.web!.uri!, q: s.q, site: c.web?.title ?? '', magazine: isMagazine(c.web?.title ?? '') }))
+    } catch (e) { lastStats.searchError ||= String((e as Error)?.message ?? e).slice(0, 100) }
   }
   return out
 }
@@ -138,7 +138,7 @@ const toBlob = (b64: string, type: string) => {
 }
 
 /** What happened on the last magazine search, shown at the end of the issue so problems are visible. */
-export interface WebStats { pages: number; magazinePages: number; opened: number; blocked: Record<string, number>; photos: number; loaded: number }
+export interface WebStats { pages: number; magazinePages: number; opened: number; blocked: Record<string, number>; photos: number; loaded: number; searchError?: string }
 export const emptyStats = (): WebStats => ({ pages: 0, magazinePages: 0, opened: 0, blocked: {}, photos: 0, loaded: 0 })
 export let lastStats: WebStats = emptyStats()
 const host = (u: string) => { try { return new URL(u).hostname.replace(/^www\./, '') } catch { return '?' } }

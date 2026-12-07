@@ -29,7 +29,7 @@ async function getJson(url: string, timeoutMs = 20000): Promise<any> {
 }
 
 /** Wikimedia Commons file search. `sort: 'random'` gives each issue different photos. */
-export async function commons(q: number, search: string, limit = 24, sort: 'random' | 'relevance' = 'random'): Promise<Photo[]> {
+export async function commons(q: number, search: string, limit = 30, sort: 'random' | 'relevance' = 'random'): Promise<Photo[]> {
   const u = new URL('https://commons.wikimedia.org/w/api.php')
   Object.entries({
     action: 'query', format: 'json', origin: '*', generator: 'search', gsrnamespace: '6',

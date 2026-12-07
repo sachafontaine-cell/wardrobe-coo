@@ -69,8 +69,8 @@ export function dedupe(found: Photo[], perStory = 8): Photo[] {
 export interface Verdict { i: number; keep: boolean; score: number; caption: string; pieces: string[]; who?: string }
 
 /** Picks the best looks: kept, scored high, varied across stories, best first. */
-export function choose(verdicts: Verdict[], storyOf: (i: number) => number, size = ISSUE_SIZE, perStory = 3): Verdict[] {
-  const ok = verdicts.filter((v) => v.keep && v.score >= 6 && v.caption).sort((a, b) => b.score - a.score)
+export function choose(verdicts: Verdict[], storyOf: (i: number) => number, size = ISSUE_SIZE, perStory = 3, strict = true): Verdict[] {
+  const ok = verdicts.filter((v) => (strict ? v.keep && v.score >= 6 : v.score >= 4) && v.caption).sort((a, b) => b.score - a.score)
   const count = new Map<number, number>()
   const out: Verdict[] = []
   for (const v of ok) {
@@ -146,7 +146,7 @@ export async function buildIssue(p: Profile, o: BuildOpts, today = todayStr()): 
   ]))
   // Editorial photos first; then portrait photos, which show outfits best; shuffled so issues differ.
   const ordered = [...web, ...open.flat()].map((f) => ({ f, r: (f.data ? 0 : 2) + (f.portrait ? 0 : 1) + Math.random() * 0.9 })).sort((x, y) => x.r - y.r).map((x) => x.f)
-  const pool = dedupe(ordered, web.length ? 10 : 8)
+  const pool = dedupe(ordered, 10)
   if (!pool.length) throw new Error('No photos came back. Check your connection and try again.')
   o.onStatus?.(`Looking at ${pool.length} photos…`)
   const cands = [...pool.filter((c) => c.data), ...(await withThumbs(pool.filter((c) => !c.data))).filter((c) => c.data)]
@@ -160,8 +160,13 @@ export async function buildIssue(p: Profile, o: BuildOpts, today = todayStr()): 
       verdicts.push(...v.map((x) => ({ ...x, i: x.i + k })))
     } catch (e) { if (!verdicts.length && k + 16 >= cands.length) throw e }
   }
+  // Best looks first; if too few pass, fill with the nearest misses so an issue never comes back empty.
   const picked = choose(verdicts, (i) => cands[i].q)
-  if (!picked.length) throw new Error('None of the photos suited you this time. Try again later.')
+  if (picked.length < 8) {
+    const have = new Set(picked.map((v) => v.i))
+    picked.push(...choose(verdicts.filter((v) => !have.has(v.i)), (i) => cands[i].q, 8 - picked.length, 4, false))
+  }
+  if (!picked.length) throw new Error(`None of the ${cands.length} photos suited you this time.`)
   const looks: Look[] = picked.map((v) => {
     const c = cands[v.i]
     const section = stories[c.q]?.section ?? ''
@@ -211,7 +216,8 @@ export async function ensureIssue(p: Profile, force = false): Promise<void> {
     await buildIssue(p, { geminiKey: s.geminiKey!, model: s.geminiModel!, helper: !!s.fetcher, onStatus: (status) => set({ status }) })
     set({ building: false, status: '', error: '' })
   } catch (e) {
-    set({ building: false, status: '', error: friendly(e) })
+    const how = s.fetcher ? webSummary({ n: 0, built: '', looks: [], web: lastStats }).replace(/^No magazine looks this time\. /, '') : ''
+    set({ building: false, status: '', error: [friendly(e), how && `Magazine ${how.charAt(0).toLowerCase()}${how.slice(1)}`].filter(Boolean).join(' ') })
   }
 }
 
@@ -222,5 +228,5 @@ export function webSummary(i: Issue): string {
   if (w.error) return `Magazine search failed: ${w.error}`
   const blocked = Object.entries(w.blocked).map(([k, n]) => `${k}${n > 1 ? ` ×${n}` : ''}`).join(', ')
   const head = i.fromWeb ? `${i.fromWeb} of ${i.looks.length} looks from magazines.` : 'No magazine looks this time.'
-  return `${head} Search: ${w.pages} pages (${w.magazinePages} GQ/Esquire), ${w.opened} opened, ${w.photos} photos, ${w.loaded} loaded.${blocked ? ` Not opened: ${blocked}.` : ''}`
+  return `${head} Search: ${w.pages} pages (${w.magazinePages} GQ/Esquire), ${w.opened} opened, ${w.photos} photos, ${w.loaded} loaded.${blocked ? ` Not opened: ${blocked}.` : ''}${w.searchError ? ` Search error: ${w.searchError}` : ''}`
 }
