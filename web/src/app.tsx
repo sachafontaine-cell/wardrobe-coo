@@ -28,7 +28,7 @@ import { Profile } from './screens/profile'
 import { Magazine } from './screens/magazine'
 import { ensureIssue, getThisLookPrompt } from './magazine'
 
-const VERSION = '1.4'
+const VERSION = '1.5'
 
 type Tab = 'today' | 'closet' | 'magazine' | 'profile'
 type Sub = { kind: 'detail'; id: string } | { kind: 'camera'; replaceId?: string } | { kind: 'review' } | { kind: 'ask' } | { kind: 'check'; force?: boolean } | { kind: 'fit' }

@@ -5,14 +5,15 @@
 import { type Look, type Profile } from './model'
 import { GeminiError, generate, parseLoose, withModels } from './gemini'
 import { type Photo, commons, openverse, withThumbs } from './photos'
-import { editorialPhotos } from './editorial'
+import { type WebStats, editorialPhotos, emptyStats, lastStats } from './editorial'
 import { cacheGet, cacheSet, getSettings } from './settings'
 import { daysBetween, todayStr } from './dates'
 
 export const ISSUE_DAYS = 3
 export const ISSUE_SIZE = 12
 
-export interface Issue { n: number; built: string; looks: Look[] }
+/** `web`: how the magazine search went (only when the photo helper is set up); `fromWeb`: looks that came from it. */
+export interface Issue { n: number; built: string; looks: Look[]; web?: WebStats & { error?: string }; fromWeb?: number }
 /** A story's searches: Commons and Openverse need no setup; `web` runs only with the photo helper script. */
 export interface Story { section: string; commons: string; openverse?: string; web: string; icon?: boolean }
 
@@ -135,7 +136,9 @@ export async function buildIssue(p: Profile, o: BuildOpts, today = todayStr()): 
   const n = (prev?.n ?? 0) + 1
   const stories = storiesFor(p, n, today)
   o.onStatus?.('Finding photos…')
-  const web = o.helper ? await editorialPhotos(o.geminiKey, o.model, stories.map((st, q) => ({ q, text: st.web }))).catch(() => [] as Photo[]) : []
+  let webError = ''
+  const web = o.helper ? await editorialPhotos(o.geminiKey, o.model, stories.map((st, q) => ({ q, text: st.web }))).catch((e) => { webError = String((e as Error)?.message ?? e).slice(0, 120); return [] as Photo[] }) : []
+  const webStats = o.helper ? { ...(webError ? emptyStats() : lastStats), ...(webError ? { error: webError } : {}) } : undefined
   // Commons and Openverse are mostly event photos, so with magazine photos they only fill in when there are few.
   const open = web.length >= 24 ? [] : await Promise.all(stories.flatMap((st, q) => [
     commons(q, st.commons).catch(() => [] as Photo[]),
@@ -167,7 +170,8 @@ export async function buildIssue(p: Profile, o: BuildOpts, today = todayStr()): 
       image: c.image, thumb: c.thumb, page: c.page, source: c.credit, caption: v.caption, pieces: v.pieces, who: v.who,
     }
   })
-  const issue: Issue = { n, built: today, looks }
+  const fromWeb = picked.filter((v) => web.includes(cands[v.i])).length
+  const issue: Issue = { n, built: today, looks, web: webStats, fromWeb }
   cacheSet(KEY, issue)
   return issue
 }
@@ -209,4 +213,14 @@ export async function ensureIssue(p: Profile, force = false): Promise<void> {
   } catch (e) {
     set({ building: false, status: '', error: friendly(e) })
   }
+}
+
+/** One line on how the magazine search went, so a problem can be seen and reported. */
+export function webSummary(i: Issue): string {
+  const w = i.web
+  if (!w) return ''
+  if (w.error) return `Magazine search failed: ${w.error}`
+  const blocked = Object.entries(w.blocked).map(([k, n]) => `${k}${n > 1 ? ` ×${n}` : ''}`).join(', ')
+  const head = i.fromWeb ? `${i.fromWeb} of ${i.looks.length} looks from magazines.` : 'No magazine looks this time.'
+  return `${head} Search: ${w.pages} pages (${w.magazinePages} GQ/Esquire), ${w.opened} opened, ${w.photos} photos, ${w.loaded} loaded.${blocked ? ` Not opened: ${blocked}.` : ''}`
 }

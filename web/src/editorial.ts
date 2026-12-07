@@ -112,8 +112,8 @@ export const MAGAZINES = ['gq.com', 'gq-magazine.co.uk', 'esquire.com', 'esquire
 export const isMagazine = (site: string) => MAGAZINES.some((d) => site.toLowerCase().replace(/^www\./, '').endsWith(d))
 
 /** Gemini searches Google for GQ and Esquire pages showing each story's look; returns page links by story. */
-export async function findPages(key: string, model: string, searches: { q: number; text: string }[], perStory = 4): Promise<{ url: string; q: number }[]> {
-  const out: { url: string; q: number }[] = []
+export async function findPages(key: string, model: string, searches: { q: number; text: string }[], perStory = 4): Promise<{ url: string; q: number; site: string; magazine: boolean }[]> {
+  const out: { url: string; q: number; site: string; magazine: boolean }[] = []
   for (const s of searches) {
     const body = {
       contents: [{ role: 'user', parts: [{ text: `Search GQ (gq.com) and Esquire (esquire.com), and Mr Porter's Journal if needed, for ${perStory + 2} recent pages with full-length photos of men's outfits: ${s.text}. Prefer street style galleries, fashion editorials and "how to wear" stories. Avoid red carpet, premieres and award shows. List their titles.` }] }],
@@ -124,7 +124,7 @@ export async function findPages(key: string, model: string, searches: { q: numbe
       const chunks: { web?: { uri?: string; title?: string } }[] = j?.candidates?.[0]?.groundingMetadata?.groundingChunks ?? []
       const all = chunks.filter((c) => c.web?.uri)
       const mags = all.filter((c) => isMagazine(c.web?.title ?? ''))
-      ;(mags.length ? mags : all).slice(0, perStory).forEach((c) => out.push({ url: c.web!.uri!, q: s.q }))
+      ;(mags.length ? mags : all).slice(0, perStory).forEach((c) => out.push({ url: c.web!.uri!, q: s.q, site: c.web?.title ?? '', magazine: isMagazine(c.web?.title ?? '') }))
     } catch { /* skip this story */ }
   }
   return out
@@ -137,16 +137,32 @@ const toBlob = (b64: string, type: string) => {
   return new Blob([bytes], { type })
 }
 
+/** What happened on the last magazine search, shown at the end of the issue so problems are visible. */
+export interface WebStats { pages: number; magazinePages: number; opened: number; blocked: Record<string, number>; photos: number; loaded: number }
+export const emptyStats = (): WebStats => ({ pages: 0, magazinePages: 0, opened: 0, blocked: {}, photos: 0, loaded: 0 })
+export let lastStats: WebStats = emptyStats()
+const host = (u: string) => { try { return new URL(u).hostname.replace(/^www\./, '') } catch { return '?' } }
+
 /** Finds editorial photos for the stories through the helper script. Empty if it isn't set up or nothing loads. */
 export async function editorialPhotos(key: string, model: string, searches: { q: number; text: string }[], perStory = 12): Promise<Photo[]> {
+  lastStats = emptyStats()
   const pages = await findPages(key, model, searches)
+  lastStats.pages = pages.length
+  lastStats.magazinePages = pages.filter((p) => p.magazine).length
   if (!pages.length) return []
   const fetched = await fetchVia(pages.map((p) => p.url), { batch: 6, text: 400000 })
   const photos: Photo[] = []
   const count = new Map<number, number>()
   fetched.forEach((f) => {
     const q = pages.find((p) => p.url === f.url)?.q
-    if (q === undefined || !f.text || f.status >= 400) return
+    if (q === undefined) return
+    if (!f.text || f.status >= 400) {
+      const site = pages.find((p) => p.url === f.url)?.site || host(f.url)
+      const k = `${site} ${f.status || 'no answer'}`
+      lastStats.blocked[k] = (lastStats.blocked[k] ?? 0) + 1
+      return
+    }
+    lastStats.opened++
     const info = readPage(f.text, f.url)
     if (/red[- ]carpet|premiere|award|oscars|golden globes|met gala/i.test(info.title)) return
     for (const im of info.images) {
@@ -155,6 +171,7 @@ export async function editorialPhotos(key: string, model: string, searches: { q:
       photos.push({ q, title: [info.title, im.alt].filter(Boolean).join(' · ').slice(0, 160), page: info.url, credit: info.site, image: im.image, thumb: im.original, portrait: true })
     }
   })
+  lastStats.photos = photos.length
   if (!photos.length) return []
   const ok = (f?: { data?: string; type?: string; status: number }) => !!f?.data && !!f.type?.startsWith('image/') && f.status < 400
   const first = new Map((await fetchVia(photos.map((p) => p.image), { batch: 6, max: 2_500_000 })).map((f) => [f.url, f]))
@@ -169,5 +186,6 @@ export async function editorialPhotos(key: string, model: string, searches: { q:
     const s = await shrink(toBlob(f.data!, f.type!.split(';')[0]))
     if (s) out.push({ ...p, mime: s.mime, data: s.data, portrait: !s.w || !s.h || s.h >= s.w * 0.9 })
   }
+  lastStats.loaded = out.length
   return out
 }

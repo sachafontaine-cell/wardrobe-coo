@@ -44,3 +44,12 @@ describe('magazine', () => {
     expect(issueDue({ n: 1, built: '2026-07-01', looks: [] }, '2026-07-04')).toBe(true)
   })
 })
+
+describe('magazine search summary', () => {
+  it('says how many looks came from magazines and what was blocked', async () => {
+    const { webSummary } = await import('./magazine')
+    const w = { pages: 10, magazinePages: 8, opened: 2, blocked: { 'gq.com 403': 4 }, photos: 12, loaded: 9 }
+    expect(webSummary({ n: 1, built: '2026-12-07', looks: [], web: w, fromWeb: 0 })).toBe('No magazine looks this time. Search: 10 pages (8 GQ/Esquire), 2 opened, 12 photos, 9 loaded. Not opened: gq.com 403 ×4.')
+    expect(webSummary({ n: 1, built: '2026-12-07', looks: [] })).toBe('')
+  })
+})

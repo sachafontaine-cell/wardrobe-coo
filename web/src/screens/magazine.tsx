@@ -4,7 +4,7 @@ import { useSettings } from '../settings'
 import type { ComponentChildren } from 'preact'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import type { Look, Profile } from '../model'
-import { type Ready, buildState, ensureIssue, getIssue, issueTitle, onBuild, readiness, ISSUE_DAYS } from '../magazine'
+import { type Ready, buildState, ensureIssue, getIssue, issueTitle, onBuild, readiness, webSummary, ISSUE_DAYS } from '../magazine'
 import { addDays, prettyDate } from '../dates'
 
 interface Props {
@@ -92,6 +92,7 @@ export function Magazine({ profile, saved, onSave, onUnsave, onGetLook, onSetup 
             <div class="headline">That's the issue.</div>
             <div class="muted">{build.building ? build.status : build.error || `Next issue ${prettyDate(next)}.`}</div>
             {!build.building && ready === 'ok' && <button class="btn btn-secondary btn-sm press" onClick={() => ensureIssue(profile, true)}>New issue now</button>}
+            {issue.web && <div class="muted" style={{ fontSize: 12, maxWidth: 320 }}>{webSummary(issue)}</div>}
             {!settings.fetcher && <button class="link" onClick={() => { onSetup(); setTimeout(() => document.getElementById('photo-helper')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 150) }}>Get street-style and magazine photos</button>}
           </div>
         } />
