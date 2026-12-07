@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { readPage } from './editorial'
+import { galleryImages, isMagazine, readPage } from './editorial'
 import { FETCH_SCRIPT } from './fetcher'
 
 const html = `<html><head><title>Fallback</title>
@@ -21,7 +21,7 @@ describe('editorial pages', () => {
     const p = readPage(html, 'https://redirect.example/abc')
     expect(p).toMatchObject({ url: 'https://www.gq.com/story/gosling', title: "Ryan Gosling's off-duty style", site: 'GQ' })
     expect(p.images.map((i) => i.image)).toEqual([
-      'https://media.gq.com/photos/1/master/w_1600.jpg',
+      'https://media.gq.com/photos/1/master/w_1200,c_limit/w_1600.jpg',
       'https://www.gq.com/p/2-1200.jpg',
       'https://cdn.x.com/look3.webp',
     ])
@@ -31,6 +31,20 @@ describe('editorial pages', () => {
     const p = readPage('<title>Hi</title><img src="a.jpg">', 'https://www.example.com/x/')
     expect(p).toMatchObject({ url: 'https://www.example.com/x/', title: 'Hi', site: 'example.com' })
     expect(p.images[0].image).toBe('https://www.example.com/x/a.jpg')
+  })
+  it('finds full-size gallery photos kept in the page data', () => {
+    const data = `<script>{"a":"https:\\u002F\\u002Fmedia.gq.com\\u002Fphotos\\u002F65ab12\\u002F3:4\\u002Fw_320,c_limit\\u002Fstreet.jpg",
+      "b":"https://media.gq.com/photos/65ab12/3:4/w_1280%2Cc_limit/street.jpg","c":"https://media.gq.com/photos/77cd34/master/w_200/small.jpg",
+      "d":"https:\\/\\/hips.hearstapps.com\\/hmg-prod\\/images\\/look-1.jpg?crop=1xw:0.5xh;center,top&resize=640:*","e":"https://media.gq.com/photos/1/logo.svg"}</script>`
+    expect(galleryImages(data)).toEqual([
+      'https://media.gq.com/photos/65ab12/master/w_1200,c_limit/street.jpg',
+      'https://hips.hearstapps.com/hmg-prod/images/look-1.jpg?resize=1000:*',
+    ])
+  })
+  it('knows GQ and Esquire', () => {
+    expect(isMagazine('www.gq.com')).toBe(true)
+    expect(isMagazine('esquire.com')).toBe(true)
+    expect(isMagazine('people.com')).toBe(false)
   })
   it('ships a helper script that is valid JavaScript', () => {
     expect(() => new Function(FETCH_SCRIPT)).not.toThrow()

@@ -42,10 +42,10 @@ export function pieceOf(lookingFor: string): string {
 export function storiesFor(p: Profile, n: number, today = todayStr()): Story[] {
   const year = today.slice(0, 4)
   const sea = season(today)
-  const out: Story[] = iconsFor(p, n).map((who) => ({ section: who, icon: true, commons: `intitle:"${plain(who)}"`, openverse: plain(who), web: `${plain(who)} street style outfit ${year}, off duty, not red carpet` }))
+  const out: Story[] = iconsFor(p, n).map((who) => ({ section: who, icon: true, commons: `intitle:"${plain(who)}"`, openverse: plain(who), web: `${plain(who)}'s off-duty style and street style, ${year}` }))
   const piece = pieceOf(p.lookingFor)
-  if (piece) out.push({ section: `Shopping for: ${piece}`, commons: `men ${piece} fashion`, openverse: `men ${piece} street style`, web: `men's ${piece} outfits ${sea} ${year}, men over 40` })
-  out.push({ section: 'Street style', commons: n % 2 ? 'intitle:"street style" men' : 'intitle:"Pitti Uomo"', web: `men's street style ${sea} ${year}, ${p.coreColors.slice(0, 2).join(' and ')}, smart casual` })
+  if (piece) out.push({ section: `Shopping for: ${piece}`, commons: `men ${piece} fashion`, openverse: `men ${piece} street style`, web: `how to wear men's ${piece}, ${sea} ${year}, grown-up and polished` })
+  out.push({ section: 'Street style', commons: n % 2 ? 'intitle:"street style" men' : 'intitle:"Pitti Uomo"', web: `men's street style ${n % 2 ? 'Pitti Uomo' : 'Paris and Milan fashion week'} ${year}, smart casual, ${p.coreColors.slice(0, 2).join(' and ')}` })
   return out
 }
 
@@ -93,17 +93,17 @@ function styleBrief(p: Profile): string {
 
 /** Gemini looks at each thumbnail (or title) and says whether it suits Sacha, and why. */
 async function judge(key: string, model: string, p: Profile, cands: Photo[], stories: Story[]): Promise<Verdict[]> {
-  const parts: object[] = [{ text: `You are the editor of Sacha's personal style magazine. For each numbered candidate photo, decide if it is a real, clear photo of a man's full or three-quarter OUTFIT that Sacha could wear and that suits him.
+  const parts: object[] = [{ text: `You are the editor of Sacha's personal style magazine. For each numbered candidate photo, decide if it is a real, clear, FULL-LENGTH photo of a man's outfit (head to shoes, or at least to below the knees) that Sacha could wear and that suits him. The look should feel like a GQ or Esquire street-style or editorial photo.
 
 ${styleBrief(p)}
 
-Reject: no person or outfit visible, face-only crops, collages, product flat-lays, text-heavy graphics, women's looks, costumes, tuxedos and other black tie, loud colors or patterns, off-palette near the face, logos, anything boxy, anything that breaks a hard no, and duplicates of the same photo.
+Reject: waist-up, head-and-shoulders or close-up crops (the trousers or shorts must show), red carpet, premieres, award shows, press walls with logos, stage shots, no person or outfit visible, collages, product flat-lays, text-heavy graphics, women's looks, costumes, tuxedos and other black tie, loud colors or patterns, off-palette near the face, logos, anything boxy, anything that breaks a hard no, and duplicates of the same photo.
 Score 0-10 for how well it suits him (palette 40%, fit 25%, wearable for his life 20%, timeless 15%).
 caption: one sentence, max 18 words, saying why it suits him or the one swap that would make it his (e.g. "Swap the white tee for cream").
 pieces: the 2-5 garments and shoes worn, plainly named with color (e.g. "olive overshirt").
 who: the story's man's name only if the candidate's title names him; else omit.
 
-Event and premiere photos are fine when the outfit is something he could wear (a suit, a jacket and trousers, smart casual); prefer everyday looks. If a candidate has no photo attached, judge from its title alone: keep it only if the title clearly describes a suitable men's outfit, and score it at most 6.
+Prefer everyday and street-style looks; an event photo only if it isn't a red carpet and the outfit is smart casual. If a candidate has no photo attached, judge from its title alone: keep it only if the title clearly describes a suitable men's outfit, and score it at most 6.
 
 Answer only JSON: {"looks":[{"i":0,"keep":true,"score":8,"caption":"…","pieces":["…"],"who":"…"}]} with one entry per candidate.` }]
   cands.forEach((c, i) => {
@@ -135,13 +135,12 @@ export async function buildIssue(p: Profile, o: BuildOpts, today = todayStr()): 
   const n = (prev?.n ?? 0) + 1
   const stories = storiesFor(p, n, today)
   o.onStatus?.('Finding photos…')
-  const [web, ...open] = await Promise.all([
-    o.helper ? editorialPhotos(o.geminiKey, o.model, stories.map((st, q) => ({ q, text: st.web }))).catch(() => [] as Photo[]) : Promise.resolve([] as Photo[]),
-    ...stories.flatMap((st, q) => [
-      commons(q, st.commons).catch(() => [] as Photo[]),
-      st.openverse ? openverse(q, st.openverse) : Promise.resolve([] as Photo[]),
-    ]),
-  ])
+  const web = o.helper ? await editorialPhotos(o.geminiKey, o.model, stories.map((st, q) => ({ q, text: st.web }))).catch(() => [] as Photo[]) : []
+  // Commons and Openverse are mostly event photos, so with magazine photos they only fill in when there are few.
+  const open = web.length >= 24 ? [] : await Promise.all(stories.flatMap((st, q) => [
+    commons(q, st.commons).catch(() => [] as Photo[]),
+    st.openverse && !web.length ? openverse(q, st.openverse) : Promise.resolve([] as Photo[]),
+  ]))
   // Editorial photos first; then portrait photos, which show outfits best; shuffled so issues differ.
   const ordered = [...web, ...open.flat()].map((f) => ({ f, r: (f.data ? 0 : 2) + (f.portrait ? 0 : 1) + Math.random() * 0.9 })).sort((x, y) => x.r - y.r).map((x) => x.f)
   const pool = dedupe(ordered, web.length ? 10 : 8)

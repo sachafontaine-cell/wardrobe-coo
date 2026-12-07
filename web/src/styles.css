@@ -205,9 +205,12 @@ select.field { appearance: none; -webkit-appearance: none; padding-right: 40px; 
 .mag-body { flex: 1; min-height: 0; position: relative; }
 .mag-track { height: 100%; display: flex; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x mandatory; -webkit-overflow-scrolling: touch; scrollbar-width: none; overscroll-behavior-x: contain; }
 .mag-track::-webkit-scrollbar { display: none; }
-.mag-page { flex: 0 0 100%; height: 100%; scroll-snap-align: start; scroll-snap-stop: always; position: relative; background: var(--tile); overflow: hidden; }
-.mag-img { width: 100%; height: 100%; object-fit: cover; object-position: center 20%; }
-.mag-over { position: absolute; left: 0; right: 0; bottom: 0; padding: 64px 16px 16px; color: #F7F3EA; background: linear-gradient(to top, rgba(14,23,41,0.92) 0%, rgba(14,23,41,0.75) 55%, rgba(14,23,41,0) 100%); }
+.mag-page { flex: 0 0 100%; height: 100%; scroll-snap-align: start; scroll-snap-stop: always; position: relative; background: #0E1729; overflow: hidden; display: flex; flex-direction: column; }
+/* The whole photo always shows, head to shoes; a blurred copy fills the edges. */
+.mag-frame { flex: 1; min-height: 0; position: relative; overflow: hidden; }
+.mag-blur { position: absolute; inset: -24px; width: calc(100% + 48px); height: calc(100% + 48px); object-fit: cover; filter: blur(22px) brightness(0.55); }
+.mag-img { position: relative; width: 100%; height: 100%; object-fit: contain; }
+.mag-over { flex-shrink: 0; padding: 12px 16px 16px; color: #F7F3EA; background: #0E1729; }
 .mag-section { font-size: 12px; letter-spacing: 0.12em; text-transform: uppercase; color: #E7C46A; font-weight: 600; }
 .mag-caption { font-family: var(--serif); font-size: 22px; line-height: 1.2; margin-top: 6px; }
 .mag-source { display: inline-block; margin-top: 8px; font-size: 13px; color: rgba(247,243,234,0.8); text-decoration: underline; text-underline-offset: 2px; }

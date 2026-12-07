@@ -5,7 +5,8 @@ import { generate, withModels } from './gemini'
 import { fetchVia } from './fetcher'
 import { type Photo, shrink } from './photos'
 
-export interface PageImage { image: string; alt: string }
+/** `image` is the uncropped version we try first; `original` is the address the page used. */
+export interface PageImage { image: string; original: string; alt: string }
 export interface PageInfo { url: string; title: string; site: string; images: PageImage[] }
 
 const decode = (s: string) => s.replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;|&#x27;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>')
@@ -32,12 +33,44 @@ function bestSrc(set: string): { url: string; w: number } | undefined {
   return best
 }
 
+/** The uncropped version of a magazine photo: GQ's master image, Esquire's without its crop. */
+export function fullFrame(u: string): string {
+  const gq = u.match(/^(https?:\/\/media\.gq(?:-magazine\.co\.uk|\.com)\/photos\/[0-9a-f]+)\/.*\/([^/?]+)(\?.*)?$/i)
+  if (gq) return `${gq[1]}/master/w_1200,c_limit/${gq[2]}`
+  if (/^https?:\/\/hips\.hearstapps\.com\//i.test(u)) return `${u.replace(/\?.*$/, '')}?resize=1000:*`
+  return u
+}
+
 const absolute = (u: string, base: string) => {
   try { const x = new URL(u, base); return x.protocol === 'https:' || x.protocol === 'http:' ? x.toString() : '' } catch { return '' }
 }
 
+const CDN = /https?:(?:\\?\/){2}(?:media\.gq\.com|media\.gq-magazine\.co\.uk|hips\.hearstapps\.com|cache\.mrporter\.com)[^"'\s<>)\\]*(?:(?:\\u002F|\\\/)[^"'\s<>)\\]*)*/gi
+
+/** Full-size gallery photos that GQ, Esquire and Mr Porter keep in the page's data, not in <img> tags. */
+export function galleryImages(html: string): string[] {
+  const best = new Map<string, { url: string; w: number }>()
+  for (const raw of html.match(CDN) ?? []) {
+    const u = raw.replace(/\\u002F/gi, '/').replace(/\\\//g, '/').replace(/&amp;/g, '&')
+    if (!/\.(jpe?g|webp|png)(\?|$|%)/i.test(u) || SKIP.test(u)) continue
+    let key = u, url = u, w = 0
+    const gq = u.match(/^(https?:\/\/media\.gq(?:-magazine\.co\.uk|\.com)\/photos\/[0-9a-f]+)\/[^?]*?\/([^/?]+)$/i)
+    if (gq) {
+      key = gq[1]
+      w = parseInt(decodeURIComponent(u).match(/\/w_(\d+)/)?.[1] ?? '0')
+    } else if (/hips\.hearstapps\.com/i.test(u)) {
+      key = u.replace(/\?.*$/, '')
+      url = `${key}?resize=1000:*`
+      w = 1000
+    } else key = u.replace(/\?.*$/, '')
+    const prev = best.get(key)
+    if (!prev || w > prev.w) best.set(key, { url, w })
+  }
+  return [...best.values()].filter((b) => !b.w || b.w >= 500).map((b) => fullFrame(b.url))
+}
+
 /** Reads a page's title, real address and its larger photos (share image first). */
-export function readPage(html: string, fetchedUrl: string, maxImages = 6): PageInfo {
+export function readPage(html: string, fetchedUrl: string, maxImages = 12): PageInfo {
   const canonical = meta(html, 'og:url') || attr(html.match(/<link\b[^>]*rel=["']?canonical[^>]*>/i)?.[0] ?? '', 'href')
   const url = absolute(canonical, fetchedUrl) || fetchedUrl
   const title = decode(meta(html, 'og:title') || html.match(/<title[^>]*>([^<]*)<\/title>/i)?.[1] || '').trim()
@@ -46,14 +79,13 @@ export function readPage(html: string, fetchedUrl: string, maxImages = 6): PageI
   const images: PageImage[] = []
   const seen = new Set<string>()
   const add = (raw: string, alt: string) => {
-    const u = absolute(raw, url)
+    const original = absolute(raw, url)
+    const u = fullFrame(original)
     const key = u.replace(/[?#].*$/, '')
     if (!u || SKIP.test(u) || seen.has(key)) return
     seen.add(key)
-    images.push({ image: u, alt })
+    images.push({ image: u, original, alt })
   }
-  const og = meta(html, 'og:image') || meta(html, 'twitter:image')
-  if (og) add(og, title)
   for (const tag of html.match(/<img\b[^>]*>/gi) ?? []) {
     if (images.length >= maxImages) break
     const set = attr(tag, 'srcset') || attr(tag, 'data-srcset')
@@ -64,21 +96,35 @@ export function readPage(html: string, fetchedUrl: string, maxImages = 6): PageI
     if (!w && !set && !/\.(jpe?g|webp|png)(\?|$)/i.test(src)) continue
     add(src, attr(tag, 'alt'))
   }
+  for (const g of galleryImages(html)) {
+    if (images.length >= maxImages) break
+    add(g, '')
+  }
+  // The share image last: it's often a wide crop that cuts off the legs.
+  const og = meta(html, 'og:image') || meta(html, 'twitter:image')
+  if (og && images.length < maxImages) add(og, title)
   return { url, title, site, images: images.slice(0, maxImages) }
 }
 
 /** Gemini searches Google for pages showing each story's look; returns page links by story. */
+/** The magazines Sacha wants his looks from. */
+export const MAGAZINES = ['gq.com', 'gq-magazine.co.uk', 'esquire.com', 'esquire.co.uk', 'mrporter.com']
+export const isMagazine = (site: string) => MAGAZINES.some((d) => site.toLowerCase().replace(/^www\./, '').endsWith(d))
+
+/** Gemini searches Google for GQ and Esquire pages showing each story's look; returns page links by story. */
 export async function findPages(key: string, model: string, searches: { q: number; text: string }[], perStory = 4): Promise<{ url: string; q: number }[]> {
   const out: { url: string; q: number }[] = []
   for (const s of searches) {
     const body = {
-      contents: [{ role: 'user', parts: [{ text: `Find ${perStory} recent web pages with real photos (street style, magazine features or galleries) of this men's look: ${s.text}. Prefer GQ, Esquire, Mr Porter, Vogue, Who What Wear, and street-style photographers. List their titles.` }] }],
+      contents: [{ role: 'user', parts: [{ text: `Search GQ (gq.com) and Esquire (esquire.com), and Mr Porter's Journal if needed, for ${perStory + 2} recent pages with full-length photos of men's outfits: ${s.text}. Prefer street style galleries, fashion editorials and "how to wear" stories. Avoid red carpet, premieres and award shows. List their titles.` }] }],
       tools: [{ google_search: {} }],
     }
     try {
       const j = await withModels(key, model, (m) => generate(key, m, body, { timeoutMs: 60000 }))
-      const chunks: { web?: { uri?: string } }[] = j?.candidates?.[0]?.groundingMetadata?.groundingChunks ?? []
-      chunks.map((c) => c.web?.uri).filter(Boolean).slice(0, perStory).forEach((url) => out.push({ url: url!, q: s.q }))
+      const chunks: { web?: { uri?: string; title?: string } }[] = j?.candidates?.[0]?.groundingMetadata?.groundingChunks ?? []
+      const all = chunks.filter((c) => c.web?.uri)
+      const mags = all.filter((c) => isMagazine(c.web?.title ?? ''))
+      ;(mags.length ? mags : all).slice(0, perStory).forEach((c) => out.push({ url: c.web!.uri!, q: s.q }))
     } catch { /* skip this story */ }
   }
   return out
@@ -92,7 +138,7 @@ const toBlob = (b64: string, type: string) => {
 }
 
 /** Finds editorial photos for the stories through the helper script. Empty if it isn't set up or nothing loads. */
-export async function editorialPhotos(key: string, model: string, searches: { q: number; text: string }[], perStory = 8): Promise<Photo[]> {
+export async function editorialPhotos(key: string, model: string, searches: { q: number; text: string }[], perStory = 12): Promise<Photo[]> {
   const pages = await findPages(key, model, searches)
   if (!pages.length) return []
   const fetched = await fetchVia(pages.map((p) => p.url), { batch: 6, text: 400000 })
@@ -102,20 +148,25 @@ export async function editorialPhotos(key: string, model: string, searches: { q:
     const q = pages.find((p) => p.url === f.url)?.q
     if (q === undefined || !f.text || f.status >= 400) return
     const info = readPage(f.text, f.url)
+    if (/red[- ]carpet|premiere|award|oscars|golden globes|met gala/i.test(info.title)) return
     for (const im of info.images) {
       if ((count.get(q) ?? 0) >= perStory) break
       count.set(q, (count.get(q) ?? 0) + 1)
-      photos.push({ q, title: [info.title, im.alt].filter(Boolean).join(' · ').slice(0, 160), page: info.url, credit: info.site, image: im.image, thumb: im.image, portrait: true })
+      photos.push({ q, title: [info.title, im.alt].filter(Boolean).join(' · ').slice(0, 160), page: info.url, credit: info.site, image: im.image, thumb: im.original, portrait: true })
     }
   })
   if (!photos.length) return []
-  const imgs = await fetchVia(photos.map((p) => p.image), { batch: 6, max: 2_500_000 })
-  const byUrl = new Map(imgs.map((f) => [f.url, f]))
+  const ok = (f?: { data?: string; type?: string; status: number }) => !!f?.data && !!f.type?.startsWith('image/') && f.status < 400
+  const first = new Map((await fetchVia(photos.map((p) => p.image), { batch: 6, max: 2_500_000 })).map((f) => [f.url, f]))
+  // If the uncropped version doesn't load, use the photo as the page showed it.
+  const retry = photos.filter((p) => !ok(first.get(p.image)) && p.thumb !== p.image).map((p) => p.thumb)
+  const second = new Map((await fetchVia(retry, { batch: 6, max: 2_500_000 })).map((f) => [f.url, f]))
   const out: Photo[] = []
-  for (const p of photos) {
-    const f = byUrl.get(p.image)
-    if (!f?.data || !f.type?.startsWith('image/')) continue
-    const s = await shrink(toBlob(f.data, f.type.split(';')[0]))
+  for (const p0 of photos) {
+    const p = ok(first.get(p0.image)) ? p0 : { ...p0, image: p0.thumb }
+    const f = ok(first.get(p0.image)) ? first.get(p0.image) : second.get(p0.thumb)
+    if (!f || !ok(f)) continue
+    const s = await shrink(toBlob(f.data!, f.type!.split(';')[0]))
     if (s) out.push({ ...p, mime: s.mime, data: s.data, portrait: !s.w || !s.h || s.h >= s.w * 0.9 })
   }
   return out

@@ -127,8 +127,11 @@ function LookPage({ look, saved, onSave, onGetLook, onBroken }: { look: Look; sa
   const [src, setSrc] = useState(look.image)
   return (
     <div class="mag-page">
-      <img class="mag-img" src={src} alt={look.pieces.join(', ')} referrerpolicy="no-referrer" decoding="async" draggable={false}
-        onError={() => { if (look.thumb && src !== look.thumb) setSrc(look.thumb); else onBroken() }} />
+      <div class="mag-frame">
+        <img class="mag-blur" src={src} alt="" aria-hidden="true" referrerpolicy="no-referrer" draggable={false} />
+        <img class="mag-img" src={src} alt={look.pieces.join(', ')} referrerpolicy="no-referrer" decoding="async" draggable={false}
+          onError={() => { if (look.thumb && src !== look.thumb) setSrc(look.thumb); else onBroken() }} />
+      </div>
       <div class="mag-over">
         <div class="mag-section">{look.section}</div>
         <div class="mag-caption">{look.caption}</div>
