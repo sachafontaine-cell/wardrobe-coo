@@ -151,6 +151,21 @@ export interface Prefs {
   checkSnoozeUntil?: string
   reviewsDone?: string[]
   tonight?: { date: string; text: string }
+  /** Magazine looks you saved (links and text only; photos stay on their sites). */
+  savedLooks?: Look[]
+}
+
+/** One magazine page: a real photo shown from its own site, never copied. */
+export interface Look {
+  id: string
+  section: string
+  image: string
+  thumb?: string
+  page: string
+  source: string
+  caption: string
+  pieces: string[]
+  who?: string
 }
 
 export interface ReviewEntry { date: string; type: 'closet_check' | 'big_review' | 'fit_check'; itemId?: string; action: 'keep' | 'donate' | 'replace' | 'fit' | 'note'; notes?: string }
@@ -172,6 +187,10 @@ export interface Profile {
   lifeMix: Record<'WFH' | 'FAMILY' | 'ACTIVE' | 'EXEC' | 'DATE', number>
   location: { name: string; lat: number; lon: number }
   fitHistory: FitEntry[]
+  /** Well-dressed men the magazine follows. */
+  styleIcons: string[]
+  /** What the magazine shops for right now, with the budget, e.g. 5–7" shorts, up to $100. */
+  lookingFor: string
 }
 
 export const defaultProfile = (): Profile => ({
@@ -192,6 +211,8 @@ export const defaultProfile = (): Profile => ({
   lifeMix: { WFH: 35, FAMILY: 35, ACTIVE: 15, EXEC: 10, DATE: 5 },
   location: { name: 'La Jolla, CA', lat: 32.8328, lon: -117.2713 },
   fitHistory: [],
+  styleIcons: ['Ryan Gosling', 'Jon Hamm', 'Bradley Cooper', 'Andrew Garfield', 'Ben Affleck'],
+  lookingFor: '5–7" shorts, up to $100',
 })
 
 export interface AppData { v: 1; items: Item[]; history: HistoryEntry[]; prefs: Prefs; profile?: Profile; reviews?: ReviewEntry[] }

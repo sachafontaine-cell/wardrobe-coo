@@ -66,6 +66,7 @@ export const Icons = {
   today: icon('M12 8a4 4 0 1 0 0 8a4 4 0 1 0 0-8z M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4'),
   closet: icon('M10 5a2 2 0 1 1 2 2v1L3 15h18l-9-7'),
   profile: icon('M12 4a4 4 0 1 0 0 8a4 4 0 1 0 0-8z M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6'),
+  magazine: icon('M3 5c3-1 6-1 9 1c3-2 6-2 9-1v14c-3-1-6-1-9 1c-3-2-6-2-9-1z M12 6v14'),
   filters: icon('M4 6h16M7 12h10M10 18h4'),
   photos: icon('M4 5h16v14H4z M4 15l4-4 4 4 3-3 5 5 M15 9h.01'),
 }

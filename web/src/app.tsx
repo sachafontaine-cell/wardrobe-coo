@@ -25,10 +25,12 @@ import { ItemDetail } from './screens/item'
 import { Camera } from './screens/camera'
 import { Review } from './screens/review'
 import { Profile } from './screens/profile'
+import { Magazine } from './screens/magazine'
+import { ensureIssue, getThisLookPrompt } from './magazine'
 
-const VERSION = '1.0'
+const VERSION = '1.1'
 
-type Tab = 'today' | 'closet' | 'profile'
+type Tab = 'today' | 'closet' | 'magazine' | 'profile'
 type Sub = { kind: 'detail'; id: string } | { kind: 'camera'; replaceId?: string } | { kind: 'review' } | { kind: 'ask' } | { kind: 'check'; force?: boolean } | { kind: 'fit' }
 
 /** Daily upkeep and today's pick. Safe to call often. */
@@ -136,6 +138,7 @@ export function App() {
   useEffect(() => {
     const q = new URLSearchParams(location.search)
     if (q.get('tab') === 'closet') setTab('closet')
+    if (q.get('tab') === 'magazine') setTab('magazine')
     if (q.get('add')) startAdd()
     else if (q.get('ask')) openAsk()
     if (q.toString()) history.replaceState(history.state, '', location.pathname)
@@ -146,6 +149,7 @@ export function App() {
       if (document.visibilityState !== 'visible') return
       setToday(refreshDay())
       refreshContext().then(autoBackup)
+      ensureIssue(profileOf(getData()))
     }
     document.addEventListener('visibilitychange', onVisible)
     preloadThumbs(getData().items.filter((i) => i.hasPhoto && i.status === 'ACTIVE').map((i) => i.id))
@@ -153,6 +157,7 @@ export function App() {
     const s = getSettings()
     if (s.geminiKey && s.modelLogic !== MODEL_LOGIC) pickModel(s.geminiKey).then((m) => setSettings({ geminiModel: m, modelLogic: MODEL_LOGIC })).catch(() => {})
     refreshContext().then(autoBackup)
+    ensureIssue(profileOf(getData()))
     // One-time fit update you asked for: Tailored, slight break, mid-high rise.
     if (!getData().prefs.fitV2) update((d) => ({ ...d, profile: { ...profileOf(d), fitOverall: 'Tailored', pantBreak: 'Slight', rise: 'Mid-high' }, prefs: { ...d.prefs, fitV2: true } }))
     return () => document.removeEventListener('visibilitychange', onVisible)
@@ -501,6 +506,10 @@ export function App() {
         onOpen={(id) => push({ kind: 'detail', id })} onAdd={startAdd} toReview={toReview}
         onFilters={(f) => update((d) => ({ ...d, prefs: { ...d.prefs, closetFilters: f } }))}
         onSort={(s) => update((d) => ({ ...d, prefs: { ...d.prefs, closetSort: s } }))} />}
+      {tab === 'magazine' && <Magazine profile={profileOf(data)} saved={data.prefs.savedLooks ?? []} onSetup={goSetup}
+        onSave={(l) => { update((d) => ({ ...d, prefs: { ...d.prefs, savedLooks: [...(d.prefs.savedLooks ?? []).filter((x) => x.id !== l.id), l].slice(-100) } })); setToast({ text: 'Saved to your looks' }) }}
+        onUnsave={(id) => update((d) => ({ ...d, prefs: { ...d.prefs, savedLooks: (d.prefs.savedLooks ?? []).filter((x) => x.id !== id) } }))}
+        onGetLook={(l) => openAsk(getThisLookPrompt(l, profileOf(getData())))} />}
       {tab === 'profile' && <Profile data={data} version={VERSION} onCheckUpdate={checkForUpdate} onExport={exportBackup} onImport={importBackup} today={today}
         onBackupNow={backupToDrive} onConnected={() => { refreshContext(true).then(autoBackup) }}
         onProfile={(p) => {
@@ -509,15 +518,15 @@ export function App() {
           if (moved) refreshContext(true)
         }}
         onRunCheck={() => push({ kind: 'check', force: true })} onFitCheck={() => push({ kind: 'fit' })} />}
-      {tab !== 'profile' && <button class="fab press" aria-label="Ask" onClick={() => openAsk()}>
+      {tab !== 'profile' && tab !== 'magazine' && <button class="fab press" aria-label="Ask" onClick={() => openAsk()}>
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z" /></svg>
       </button>}
       {askSheet}
       {toast && <Toast text={toast.text} action={toast.action} onAction={() => { toast.run?.(); setToast(null) }} />}
-      <nav class="tabbar">
-        {(['today', 'closet', 'profile'] as Tab[]).map((t) => (
+      <nav class="tabbar four">
+        {(['today', 'closet', 'magazine', 'profile'] as Tab[]).map((t) => (
           <button key={t} class={`tab ${tab === t ? 'on' : ''}`} onClick={() => setTab(t)}>
-            {Icons[t]}<span>{t === 'today' ? 'Today' : t === 'closet' ? 'Closet' : 'Profile'}</span>
+            {Icons[t]}<span>{t === 'today' ? 'Today' : t === 'closet' ? 'Closet' : t === 'magazine' ? 'Magazine' : 'Profile'}</span>
           </button>
         ))}
       </nav>

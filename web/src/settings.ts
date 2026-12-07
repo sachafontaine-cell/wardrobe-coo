@@ -8,6 +8,8 @@ export interface Settings {
   /** Which model-choice logic picked geminiModel. */
   modelLogic?: number
   google?: GoogleLink
+  /** Brave Search key for Magazine photos; stored only on this phone. */
+  braveKey?: string
   setupHidden?: boolean
 }
 

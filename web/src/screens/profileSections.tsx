@@ -58,6 +58,10 @@ export const SECTIONS: Section[] = [
     fields: [{ kind: 'list', key: 'styleWords', label: 'Style words' }, { kind: 'list', key: 'hardNos', label: 'Hard nos' }],
   },
   {
+    title: 'Magazine', summary: (p) => join([p.styleIcons.length && `${p.styleIcons.length} icons`, p.lookingFor]) || 'Not set',
+    fields: [{ kind: 'list', key: 'styleIcons', label: 'Style icons' }, { kind: 'text', key: 'lookingFor', label: 'Shopping for (piece and budget)' }],
+  },
+  {
     title: 'Care', summary: (p) => join([p.neverIron && 'No ironing', p.noDryCleanCasual && 'no dry-clean casual'], ', ') || 'No rules',
     fields: [{ kind: 'toggle', key: 'neverIron', label: 'Never iron' }, { kind: 'toggle', key: 'noDryCleanCasual', label: 'No dry-clean-only casual' }],
   },
