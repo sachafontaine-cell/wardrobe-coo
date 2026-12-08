@@ -104,7 +104,7 @@ ${styleBrief(p)}
 
 Reject: waist-up, head-and-shoulders or close-up crops (the trousers or shorts must show), red carpet, premieres, award shows, press walls with logos, stage shots, no person or outfit visible, collages, product flat-lays, text-heavy graphics, women's looks, costumes, tuxedos and other black tie, loud colors or patterns, off-palette near the face, logos, anything boxy, anything that breaks a hard no, and duplicates of the same photo.
 Score 0-10 for how well it suits him (palette 40%, fit 25%, wearable for his life 20%, timeless 15%).
-caption: one sentence, max 18 words, saying why it suits him or the one swap that would make it his (e.g. "Swap the white tee for cream").
+caption: one sentence, max 18 words, saying why it suits him or the one swap that would make it his (e.g. "Swap the white tee for cream"). Write it for Sacha as a reader, even when keep is false: never describe the photo's crop or say why it was rejected.
 pieces: the 2-5 garments and shoes worn, plainly named with color (e.g. "olive overshirt").
 who: the story's man's name only if the candidate's title names him; else omit.
 
@@ -134,6 +134,8 @@ Answer only JSON: {"looks":[{"i":0,"keep":true,"score":8,"caption":"…","pieces
 
 /** `prev`: the last issue, when it isn't on this device (overnight builds); `save`: keep it on this device. */
 export interface BuildOpts { geminiKey: string; model: string; helper?: boolean; onStatus?: (s: string) => void; prev?: Issue | null; save?: boolean; nightly?: boolean }
+/** Overnight there's time to read twice as many stories and look at twice as many photos. */
+const sizes = (nightly?: boolean) => nightly ? { perFeed: 10, perPage: 12, perStory: 40, pool: 128 } : { perFeed: 5, perPage: 8, perStory: 14, pool: 64 }
 
 /** Builds a new issue and saves it. */
 export async function buildIssue(p: Profile, o: BuildOpts, today = todayStr()): Promise<Issue> {
@@ -150,7 +152,7 @@ export async function buildIssue(p: Profile, o: BuildOpts, today = todayStr()): 
     stories.push({ section: site, web: '' })
     return stories.length - 1
   }
-  const web = o.helper ? await editorialPhotos(o.geminiKey, o.model, { searches: stories.map((st, q) => ({ q, text: st.web, match: st.match })), storyFor }).catch((e) => { webError = String((e as Error)?.message ?? e).slice(0, 120); return [] as Photo[] }) : []
+  const web = o.helper ? await editorialPhotos(o.geminiKey, o.model, { searches: stories.map((st, q) => ({ q, text: st.web, match: st.match })), storyFor, perFeed: sizes(o.nightly).perFeed, perPage: sizes(o.nightly).perPage, perStory: sizes(o.nightly).perStory }).catch((e) => { webError = String((e as Error)?.message ?? e).slice(0, 120); return [] as Photo[] }) : []
   const webStats = o.helper ? { ...(webError ? emptyStats() : lastStats), ...(webError ? { error: webError } : {}) } : undefined
   o.onStatus?.('Finding photos…')
   // Commons and Openverse are mostly event photos, so with magazine photos they only fill in when there are few.
@@ -162,7 +164,7 @@ export async function buildIssue(p: Profile, o: BuildOpts, today = todayStr()): 
   // Photos from the last issue go to the back, so a new issue looks new.
   const before = new Set((prev?.looks ?? []).flatMap((l) => [l.image, l.thumb]))
   const ordered = [...web, ...open.flat()].map((f) => ({ f, r: (before.has(f.image) || before.has(f.thumb) ? 10 : 0) + (f.data ? 0 : 2) + (f.portrait ? 0 : 1) + Math.random() * 0.9 })).sort((x, y) => x.r - y.r).map((x) => x.f)
-  const pool = dedupe(ordered, o.helper ? 14 : 10).slice(0, 64)
+  const pool = dedupe(ordered, o.helper ? sizes(o.nightly).perStory : 10).slice(0, sizes(o.nightly).pool)
   if (!pool.length) throw new Error('No photos came back. Check your connection and try again.')
   o.onStatus?.(`Looking at ${pool.length} photos…`)
   const cands = [...pool.filter((c) => c.data), ...(await withThumbs(pool.filter((c) => !c.data))).filter((c) => c.data)]

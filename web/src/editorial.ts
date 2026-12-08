@@ -181,6 +181,9 @@ export interface EditorialOpts {
   /** Adds a story for a feed's site (e.g. "GQ") and returns its number. */
   storyFor: (site: string) => number
   perStory?: number
+  /** Stories opened per feed, and photos read per story. More for the overnight build. */
+  perFeed?: number
+  perPage?: number
 }
 
 /** Finds editorial photos through the helper script. Empty if it isn't set up or nothing loads. */
@@ -193,7 +196,7 @@ export async function editorialPhotos(key: string, model: string, o: EditorialOp
   for (const f of FEEDS) {
     const r = feeds.find((x) => x.url === f.url)
     if (!r?.text || r.status >= 400) { miss(f.site, r?.status ?? 0); continue }
-    const items = pickItems(parseFeed(r.text), 5, f.only)
+    const items = pickItems(parseFeed(r.text), o.perFeed ?? 5, f.only)
     lastStats.feeds[f.site] = items.length
     for (const it of items) {
       const named = o.searches.find((s) => s.match && it.title.toLowerCase().includes(s.match.toLowerCase()))
@@ -216,7 +219,7 @@ export async function editorialPhotos(key: string, model: string, o: EditorialOp
     let title = p.title, site = p.site, page = p.url, imgs: PageImage[] = []
     if (f?.text && f.status < 400) {
       lastStats.opened++
-      const info = readPage(f.text, f.url, 8)
+      const info = readPage(f.text, f.url, o.perPage ?? 8)
       if (NOT_LOOKS.test(info.title) && !p.title) continue
       title = info.title || title; page = info.url; site = p.site && !/\./.test(p.site) ? p.site : info.site
       imgs = info.images
