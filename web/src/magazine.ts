@@ -91,7 +91,8 @@ function styleBrief(p: Profile): string {
   return [
     `Sacha: 47, Silver Fox (salt-and-pepper), lives in ${p.location.name} (warm). Works from home; family weekends.`,
     `Colors (${p.colorSeason}): core ${p.coreColors.join(', ')}; accents ${p.accentColors.join(', ')}; avoid ${p.avoidColors.join(', ')}${p.blackRule ? '; no black near the face' : ''}.`,
-    `Fit: ${p.fitOverall}, never boxy or muscle-tight. Style: ${p.styleWords.join(', ')}. Hard nos: ${p.hardNos.join(', ')}.`,
+    `Fit: ${p.fitOverall}: trim and tailored, never baggy, oversized, boxy or muscle-tight. Style: ${p.styleWords.join(', ')}: a polished, sharp silver fox, not a generic older man. Hard nos: ${p.hardNos.join(', ')}.`,
+    `He doesn't need coats or jackets (he buys those once a decade). He wants mild-weather looks built on shirts, knit polos, fine knits and tailored trousers or chinos.`,
     `Avoids: ${p.fabricReject.slice(0, 4).join(', ')}; never irons. No cargo shorts, no athletic logos outside the gym.`,
   ].join('\n')
 }
@@ -102,13 +103,14 @@ async function judge(key: string, model: string, p: Profile, cands: Photo[], sto
 
 ${styleBrief(p)}
 
-Reject: waist-up, head-and-shoulders or close-up crops (the trousers or shorts must show), red carpet, premieres, award shows, press walls with logos, stage shots, no person or outfit visible, collages, product flat-lays, text-heavy graphics, women's looks, costumes, tuxedos and other black tie, loud colors or patterns, off-palette near the face, logos, anything boxy, anything that breaks a hard no, and duplicates of the same photo.
-Score 0-10 for how well it suits him (palette 40%, fit 25%, wearable for his life 20%, timeless 15%).
+HARD RULES, always keep:false and score at most 3: any baggy, oversized, wide-leg, slouchy or drop-shoulder cut; any look where a coat, jacket, overshirt, shacket, parka, gilet, blazer or sport coat is worn; rugged workwear or dad-style looks; hot-weather beachwear and swimwear.
+Also reject: waist-up, head-and-shoulders or close-up crops (the trousers or shorts must show), red carpet, premieres, award shows, press walls with logos, stage shots, no person or outfit visible, collages, product flat-lays, text-heavy graphics, women's looks, costumes, tuxedos and other black tie, loud colors or patterns, off-palette near the face, logos, anything boxy, anything that breaks a hard no, and duplicates of the same photo.
+Score 0-10 for how well it suits him (tailored, trim fit 40%, palette 30%, wearable for his life 15%, timeless 15%). The best looks are sharp and tailored: a fitted shirt or knit polo, a fine-gauge sweater, tapered trousers with a clean break, polished shoes or clean sneakers.
 caption: one sentence, max 18 words, saying why it suits him or the one swap that would make it his (e.g. "Swap the white tee for cream"). Write it for Sacha as a reader, even when keep is false: never describe the photo's crop or say why it was rejected.
 pieces: the 2-5 garments and shoes worn, plainly named with color (e.g. "olive overshirt").
 who: the story's man's name only if the candidate's title names him; else omit.
 
-Prefer everyday and street-style looks; an event photo only if it isn't a red carpet and the outfit is smart casual. If a candidate has no photo attached, judge from its title alone: keep it only if the title clearly describes a suitable men's outfit, and score it at most 6.
+Prefer mild-weather, everyday and street-style looks; an event photo only if it isn't a red carpet and the outfit is smart casual. If a candidate has no photo attached, judge from its title alone: keep it only if the title clearly describes a suitable men's outfit, and score it at most 6.
 
 Answer only JSON: {"looks":[{"i":0,"keep":true,"score":8,"caption":"…","pieces":["…"],"who":"…"}]} with one entry per candidate.` }]
   cands.forEach((c, i) => {
@@ -135,7 +137,7 @@ Answer only JSON: {"looks":[{"i":0,"keep":true,"score":8,"caption":"…","pieces
 /** `prev`: the last issue, when it isn't on this device (overnight builds); `save`: keep it on this device. */
 export interface BuildOpts { geminiKey: string; model: string; helper?: boolean; onStatus?: (s: string) => void; prev?: Issue | null; save?: boolean; nightly?: boolean }
 /** Overnight there's time to read twice as many stories and look at twice as many photos. */
-const sizes = (nightly?: boolean) => nightly ? { perFeed: 10, perPage: 12, perStory: 40, pool: 128 } : { perFeed: 5, perPage: 8, perStory: 14, pool: 64 }
+const sizes = (nightly?: boolean) => nightly ? { perFeed: 12, perPage: 12, perStory: 48, pool: 160 } : { perFeed: 5, perPage: 8, perStory: 14, pool: 64 }
 
 /** Builds a new issue and saves it. */
 export async function buildIssue(p: Profile, o: BuildOpts, today = todayStr()): Promise<Issue> {
@@ -199,8 +201,10 @@ export async function buildIssue(p: Profile, o: BuildOpts, today = todayStr()): 
   }
   fill(fresh, o.helper ? 4 : 3, true)
   fill(fresh, 5, false)
-  fill(fresh, ISSUE_SIZE, 1)
-  fill(verdicts, ISSUE_SIZE, 1)
+  fill(fresh, ISSUE_SIZE, 4)
+  fill(verdicts, ISSUE_SIZE, 4)
+  // Looks that break a hard rule (baggy, outerwear) score 3 or less: only if the issue would be nearly empty.
+  if (picked.length < 6) { fill(fresh, ISSUE_SIZE, 1); fill(verdicts, ISSUE_SIZE, 1) }
   if (!picked.length) throw new Error(`None of the ${cands.length} photos suited you this time.`)
   const looks: Look[] = picked.map((v) => {
     const c = cands[v.i]

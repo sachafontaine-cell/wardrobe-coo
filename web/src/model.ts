@@ -201,7 +201,7 @@ export const defaultProfile = (): Profile => ({
   avoidColors: ['stark white', 'cool grey', 'icy blue', 'brights', 'loud patterns'],
   blackRule: true,
   styleWords: ['Silver Fox', 'refined', 'timeless', 'modern'],
-  hardNos: ['stuffy', 'preppy', 'trends', 'boxy fits', 'shiny fabrics', 'big logos'],
+  hardNos: ['stuffy', 'preppy', 'trends', 'boxy fits', 'baggy or oversized fits', 'shiny fabrics', 'big logos'],
   neverIron: true, noDryCleanCasual: true,
   fabricUse: ['cotton-elastane 2–5%', 'cotton-performance blends', 'performance wovens', 'high-twist stretch wool'],
   fabricReject: ['linen', 'cotton-silk', '100% cotton dress shirts', 'non-iron needing touch-up', 'dry-clean-only casual', 'heavy wool', 'shiny polyester', 'delicates'],

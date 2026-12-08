@@ -146,8 +146,8 @@ export function parseFeed(xml: string): FeedItem[] {
   }).filter((i) => /^https?:\/\//.test(i.link))
 }
 
-const NOT_LOOKS = /red[- ]carpet|premiere|award|oscars|golden globes|grammys|met gala|best[- ]dressed|watch|fragrance|cologne|grooming|haircut|skincare|gift guide|gifts?\b|deals?\b|sales?\b|black friday|cyber monday|review|interview/i
-const LOOKS = /street style|outfit|how to wear|wear|look|style|lookbook|fashion week|pitti|menswear|suit|jacket|shorts|trousers|chinos|linen|layer/i
+const NOT_LOOKS = /red[- ]carpet|premiere|award|oscars|golden globes|grammys|met gala|best[- ]dressed|watch|fragrance|cologne|grooming|haircut|skincare|gift guide|gifts?\b|deals?\b|sales?\b|black friday|cyber monday|review|interview|\bcoats?\b|overcoat|parka|puffer|outerwear|shearling|bomber|jackets?\b/i
+const LOOKS = /street style|outfit|how to wear|wear|look|style|lookbook|fashion week|pitti|menswear|tailor|knit|polo|shirt|sweater|trousers|chinos|shorts|layer/i
 
 /** The stories worth opening: newest first, outfit stories ahead of the rest, never red carpet or gift guides. */
 export function pickItems(items: FeedItem[], n: number, only?: RegExp): FeedItem[] {
