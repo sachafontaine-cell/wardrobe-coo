@@ -108,7 +108,9 @@ function Pages({ looks, savedIds, onSave, onUnsave, onGetLook, end }: {
   const track = useRef<HTMLDivElement>(null)
   const shown = looks.filter((l) => !broken.has(l.id))
   const total = shown.length + (end ? 1 : 0)
-  useEffect(() => { track.current?.scrollTo({ left: 0 }) ; setAt(0) }, [looks])
+  // Back to the first look only when a different issue arrives, never when a look is hearted.
+  const first = looks[0]?.id ?? ''
+  useEffect(() => { track.current?.scrollTo({ left: 0 }); setAt(0) }, [first])
   const onScroll = () => { const t = track.current; if (t) setAt(Math.round(t.scrollLeft / t.clientWidth)) }
   return (
     <div class="mag-body">
