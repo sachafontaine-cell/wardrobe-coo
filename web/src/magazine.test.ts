@@ -48,8 +48,17 @@ describe('magazine', () => {
 describe('magazine search summary', () => {
   it('says how many looks came from magazines and what was blocked', async () => {
     const { webSummary } = await import('./magazine')
-    const w = { pages: 10, magazinePages: 8, opened: 2, blocked: { 'gq.com 403': 4 }, photos: 12, loaded: 9 }
-    expect(webSummary({ n: 1, built: '2026-12-07', looks: [], web: w, fromWeb: 0 })).toBe('No magazine looks this time. Search: 10 pages (8 GQ/Esquire), 2 opened, 12 photos, 9 loaded. Not opened: gq.com 403 ×4.')
+    const w = { feeds: { GQ: 4, Esquire: 3 }, pages: 7, opened: 2, blocked: { 'GQ 403': 4 }, photos: 12, loaded: 9, searchError: 'gemini-3-flash: 400' }
+    expect(webSummary({ n: 1, built: '2026-12-07', looks: [], web: w, fromWeb: 0 })).toBe("No magazine looks this time. Feeds: GQ 4, Esquire 3. 7 stories, 2 opened, 12 photos, 9 loaded. Didn't open: GQ 403 ×4. Google search unavailable (gemini-3-flash: 400).")
     expect(webSummary({ n: 1, built: '2026-12-07', looks: [] })).toBe('')
+  })
+})
+
+describe('choose with a minimum score', () => {
+  it('takes near misses when a number is given', async () => {
+    const { choose } = await import('./magazine')
+    const v = [{ i: 0, keep: false, score: 2, caption: 'a', pieces: [] }, { i: 1, keep: true, score: 8, caption: 'b', pieces: [] }, { i: 2, keep: false, score: 0, caption: 'c', pieces: [] }]
+    expect(choose(v, () => 0, 12, 12, true).map((x) => x.i)).toEqual([1])
+    expect(choose(v, () => 0, 12, 12, 1).map((x) => x.i)).toEqual([1, 0])
   })
 })

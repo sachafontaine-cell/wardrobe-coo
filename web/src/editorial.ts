@@ -1,7 +1,8 @@
-// Editorial photos for the Magazine: Gemini's Google search finds recent street-style
-// and magazine pages, the photo helper script opens them, and the app picks out the
-// outfit photos. Each look links back to the page it came from.
-import { generate, withModels } from './gemini'
+// Editorial photos for the Magazine. The photo helper script opens GQ's and Esquire's
+// style feeds (and a few menswear sites as backup), then the stories they list, and the
+// app picks out the outfit photos. Google search adds pages only where the key includes
+// it for free. Each look links back to the page it came from.
+import { generate, namesFor } from './gemini'
 import { fetchVia } from './fetcher'
 import { type Photo, shrink } from './photos'
 
@@ -106,26 +107,76 @@ export function readPage(html: string, fetchedUrl: string, maxImages = 12): Page
   return { url, title, site, images: images.slice(0, maxImages) }
 }
 
-/** Gemini searches Google for pages showing each story's look; returns page links by story. */
+/** Style feeds the helper opens every issue. GQ and Esquire first; the rest back them up. */
+export const FEEDS: { site: string; url: string; only?: RegExp }[] = [
+  { site: 'GQ', url: 'https://www.gq.com/feed/style/rss' },
+  { site: 'Esquire', url: 'https://www.esquire.com/rss/style.xml/' },
+  { site: 'GQ UK', url: 'https://www.gq-magazine.co.uk/feed/rss', only: /\/(fashion|style|gallery)\// },
+  { site: 'Esquire UK', url: 'https://www.esquire.com/uk/rss/all.xml/', only: /\/style\// },
+  { site: 'Permanent Style', url: 'https://www.permanentstyle.com/feed' },
+  { site: 'Put This On', url: 'https://putthison.com/feed/' },
+]
+
+export interface FeedItem { title: string; link: string; images: string[]; date: number }
+
+const text = (block: string, tag: string) => {
+  const m = block.match(new RegExp(`<${tag}\\b[^>]*>([\\s\\S]*?)</${tag}>`, 'i'))
+  return m ? decode(m[1].replace(/^\s*<!\[CDATA\[([\s\S]*?)\]\]>\s*$/, '$1')).trim() : ''
+}
+
+/** Reads an RSS or Atom feed: each story's title, link, date and photos. */
+export function parseFeed(xml: string): FeedItem[] {
+  const blocks = xml.match(/<item\b[\s\S]*?<\/item>/gi) ?? xml.match(/<entry\b[\s\S]*?<\/entry>/gi) ?? []
+  return blocks.map((b) => {
+    const link = text(b, 'link') || attr(b.match(/<link\b[^>]*>/i)?.[0] ?? '', 'href')
+    const images: string[] = []
+    for (const tag of b.match(/<(media:content|media:thumbnail|enclosure)\b[^>]*>/gi) ?? []) {
+      const u = attr(tag, 'url'), type = attr(tag, 'type'), medium = attr(tag, 'medium')
+      if (u && (!type || type.startsWith('image')) && (!medium || medium === 'image')) images.push(u)
+    }
+    const body = decode([text(b, 'content:encoded'), text(b, 'description'), text(b, 'content')].join(' '))
+    for (const tag of body.match(/<img\b[^>]*>/gi) ?? []) { const u = attr(tag, 'src'); if (u) images.push(u) }
+    const date = Date.parse(text(b, 'pubDate') || text(b, 'published') || text(b, 'updated')) || 0
+    return { title: text(b, 'title').replace(/<[^>]*>/g, ''), link: link.trim(), images: [...new Set(images)], date }
+  }).filter((i) => /^https?:\/\//.test(i.link))
+}
+
+const NOT_LOOKS = /red[- ]carpet|premiere|award|oscars|golden globes|grammys|met gala|best[- ]dressed|watch|fragrance|cologne|grooming|haircut|skincare|gift guide|deals?\b|sale\b|review/i
+const LOOKS = /street style|outfit|how to wear|wear|look|style|lookbook|fashion week|pitti|menswear|suit|jacket|shorts|trousers|chinos|linen|layer/i
+
+/** The stories worth opening: newest first, outfit stories ahead of the rest, never red carpet or gift guides. */
+export function pickItems(items: FeedItem[], n: number, only?: RegExp): FeedItem[] {
+  return items
+    .filter((i) => !NOT_LOOKS.test(i.title) && (!only || only.test(i.link)))
+    .map((i, k) => ({ i, rank: (LOOKS.test(i.title) ? 0 : 1) * 1000 + k }))
+    .sort((a, b) => a.rank - b.rank).slice(0, n).map((x) => x.i)
+}
+
 /** The magazines Sacha wants his looks from. */
 export const MAGAZINES = ['gq.com', 'gq-magazine.co.uk', 'esquire.com', 'esquire.co.uk', 'mrporter.com']
 export const isMagazine = (site: string) => MAGAZINES.some((d) => site.toLowerCase().replace(/^www\./, '').endsWith(d))
 
-/** Gemini searches Google for GQ and Esquire pages showing each story's look; returns page links by story. */
-export async function findPages(key: string, model: string, searches: { q: number; text: string }[], perStory = 4): Promise<{ url: string; q: number; site: string; magazine: boolean }[]> {
-  const out: { url: string; q: number; site: string; magazine: boolean }[] = []
+/** Gemini's Google search, only with a model whose search is included (free keys: 2.5 Flash-Lite). Stops at the first refusal. */
+export async function findPages(key: string, model: string, searches: { q: number; text: string }[], perStory = 3): Promise<{ url: string; q: number; site: string }[]> {
+  let names: string[] = []
+  try { names = await namesFor(key) } catch { /* offline */ }
+  const searchModel = ['gemini-2.5-flash-lite'].find((m) => names.includes(m)) ?? model
+  const out: { url: string; q: number; site: string }[] = []
   for (const s of searches) {
     const body = {
-      contents: [{ role: 'user', parts: [{ text: `Search GQ (gq.com) and Esquire (esquire.com), and Mr Porter's Journal if needed, for ${perStory + 2} recent pages with full-length photos of men's outfits: ${s.text}. Prefer street style galleries, fashion editorials and "how to wear" stories. Avoid red carpet, premieres and award shows. List their titles.` }] }],
+      contents: [{ role: 'user', parts: [{ text: `Search GQ (gq.com) and Esquire (esquire.com) for ${perStory + 2} recent pages with full-length photos of men's outfits: ${s.text}. Prefer street style galleries, fashion editorials and "how to wear" stories. Avoid red carpet, premieres and award shows. List their titles.` }] }],
       tools: [{ google_search: {} }],
     }
     try {
-      const j = await withModels(key, model, (m) => generate(key, m, body, { timeoutMs: 60000 }))
+      const j = await generate(key, searchModel, body, { timeoutMs: 45000, thinking: false })
       const chunks: { web?: { uri?: string; title?: string } }[] = j?.candidates?.[0]?.groundingMetadata?.groundingChunks ?? []
       const all = chunks.filter((c) => c.web?.uri)
       const mags = all.filter((c) => isMagazine(c.web?.title ?? ''))
-      ;[...mags, ...all.filter((c) => !mags.includes(c))].slice(0, perStory + 1).forEach((c) => out.push({ url: c.web!.uri!, q: s.q, site: c.web?.title ?? '', magazine: isMagazine(c.web?.title ?? '') }))
-    } catch (e) { lastStats.searchError ||= String((e as Error)?.message ?? e).slice(0, 100) }
+      ;[...mags, ...all.filter((c) => !mags.includes(c))].slice(0, perStory).forEach((c) => out.push({ url: c.web!.uri!, q: s.q, site: c.web?.title ?? '' }))
+    } catch (e) {
+      lastStats.searchError = `${searchModel}: ${String((e as Error)?.message ?? e).slice(0, 80)}`
+      break
+    }
   }
   return out
 }
@@ -138,50 +189,76 @@ const toBlob = (b64: string, type: string) => {
 }
 
 /** What happened on the last magazine search, shown at the end of the issue so problems are visible. */
-export interface WebStats { pages: number; magazinePages: number; opened: number; blocked: Record<string, number>; photos: number; loaded: number; searchError?: string }
-export const emptyStats = (): WebStats => ({ pages: 0, magazinePages: 0, opened: 0, blocked: {}, photos: 0, loaded: 0 })
+export interface WebStats { feeds: Record<string, number>; pages: number; opened: number; blocked: Record<string, number>; photos: number; loaded: number; searchError?: string }
+export const emptyStats = (): WebStats => ({ feeds: {}, pages: 0, opened: 0, blocked: {}, photos: 0, loaded: 0 })
 export let lastStats: WebStats = emptyStats()
 const host = (u: string) => { try { return new URL(u).hostname.replace(/^www\./, '') } catch { return '?' } }
+const miss = (site: string, status: number | string) => { const k = `${site} ${status || 'no answer'}`; lastStats.blocked[k] = (lastStats.blocked[k] ?? 0) + 1 }
 
-/** Finds editorial photos for the stories through the helper script. Empty if it isn't set up or nothing loads. */
-export async function editorialPhotos(key: string, model: string, searches: { q: number; text: string }[], perStory = 12): Promise<Photo[]> {
+export interface EditorialOpts {
+  /** Story searches (icons, the piece, street style) for Google search and for matching titles. */
+  searches: { q: number; text: string; match?: string }[]
+  /** Adds a story for a feed's site (e.g. "GQ") and returns its number. */
+  storyFor: (site: string) => number
+  perStory?: number
+}
+
+/** Finds editorial photos through the helper script. Empty if it isn't set up or nothing loads. */
+export async function editorialPhotos(key: string, model: string, o: EditorialOpts): Promise<Photo[]> {
   lastStats = emptyStats()
-  const pages = await findPages(key, model, searches)
+  const perStory = o.perStory ?? 14
+  // 1. Feeds: each lists recent stories with their lead photos.
+  const feeds = await fetchVia(FEEDS.map((f) => f.url), { batch: 6, text: 600000 })
+  const pages: { url: string; q: number; site: string; images: string[]; title: string }[] = []
+  for (const f of FEEDS) {
+    const r = feeds.find((x) => x.url === f.url)
+    if (!r?.text || r.status >= 400) { miss(f.site, r?.status ?? 0); continue }
+    const items = pickItems(parseFeed(r.text), 4, f.only)
+    lastStats.feeds[f.site] = items.length
+    for (const it of items) {
+      const named = o.searches.find((s) => s.match && it.title.toLowerCase().includes(s.match.toLowerCase()))
+      pages.push({ url: it.link, q: named?.q ?? o.storyFor(f.site), site: f.site, images: it.images, title: it.title })
+    }
+  }
+  // 2. Google search adds pages where the key includes it.
+  for (const p of await findPages(key, model, o.searches)) pages.push({ ...p, images: [], title: '' })
   lastStats.pages = pages.length
-  lastStats.magazinePages = pages.filter((p) => p.magazine).length
   if (!pages.length) return []
-  const fetched = await fetchVia(pages.map((p) => p.url), { batch: 6, text: 400000 })
+  // 3. Open each story and read its photos.
+  const opened = await fetchVia(pages.map((p) => p.url), { batch: 6, text: 500000 })
   const photos: Photo[] = []
   const count = new Map<number, number>()
-  fetched.forEach((f) => {
-    const q = pages.find((p) => p.url === f.url)?.q
-    if (q === undefined) return
-    if (!f.text || f.status >= 400) {
-      const site = pages.find((p) => p.url === f.url)?.site || host(f.url)
-      const k = `${site} ${f.status || 'no answer'}`
-      lastStats.blocked[k] = (lastStats.blocked[k] ?? 0) + 1
-      return
-    }
-    lastStats.opened++
-    const info = readPage(f.text, f.url)
-    if (/red[- ]carpet|premiere|award|oscars|golden globes|met gala/i.test(info.title)) return
-    for (const im of info.images) {
-      if ((count.get(q) ?? 0) >= perStory) break
-      count.set(q, (count.get(q) ?? 0) + 1)
-      photos.push({ q, title: [info.title, im.alt].filter(Boolean).join(' · ').slice(0, 160), page: info.url, credit: info.site, image: im.image, thumb: im.original, portrait: true })
-    }
-  })
+  const push = (q: number, ph: Omit<Photo, 'q' | 'portrait'>) => {
+    if ((count.get(q) ?? 0) >= perStory || photos.some((x) => x.image === ph.image)) return
+    count.set(q, (count.get(q) ?? 0) + 1)
+    photos.push({ ...ph, q, portrait: true })
+  }
+  for (const p of pages) {
+    const f = opened.find((x) => x.url === p.url)
+    let title = p.title, site = p.site, page = p.url, imgs: PageImage[] = []
+    if (f?.text && f.status < 400) {
+      lastStats.opened++
+      const info = readPage(f.text, f.url, 8)
+      if (NOT_LOOKS.test(info.title) && !p.title) continue
+      title = info.title || title; page = info.url; site = p.site && !/\./.test(p.site) ? p.site : info.site
+      imgs = info.images
+    } else miss(p.site || host(p.url), f?.status ?? 0)
+    // The feed's own photos too, in case the story page wouldn't open.
+    for (const u of p.images) { const full = fullFrame(u); if (!imgs.some((i) => i.image === full)) imgs.push({ image: full, original: u, alt: '' }) }
+    for (const im of imgs) push(p.q, { title: [title, im.alt].filter(Boolean).join(' · ').slice(0, 160), page, credit: site || host(page), image: im.image, thumb: im.original })
+  }
   lastStats.photos = photos.length
   if (!photos.length) return []
+  // 4. Download the photos (uncropped first, then as the page showed them) for Gemini to look at.
   const ok = (f?: { data?: string; type?: string; status: number }) => !!f?.data && !!f.type?.startsWith('image/') && f.status < 400
   const first = new Map((await fetchVia(photos.map((p) => p.image), { batch: 6, max: 2_500_000 })).map((f) => [f.url, f]))
-  // If the uncropped version doesn't load, use the photo as the page showed it.
   const retry = photos.filter((p) => !ok(first.get(p.image)) && p.thumb !== p.image).map((p) => p.thumb)
   const second = new Map((await fetchVia(retry, { batch: 6, max: 2_500_000 })).map((f) => [f.url, f]))
   const out: Photo[] = []
   for (const p0 of photos) {
-    const p = ok(first.get(p0.image)) ? p0 : { ...p0, image: p0.thumb }
-    const f = ok(first.get(p0.image)) ? first.get(p0.image) : second.get(p0.thumb)
+    const useFirst = ok(first.get(p0.image))
+    const p = useFirst ? p0 : { ...p0, image: p0.thumb }
+    const f = useFirst ? first.get(p0.image) : second.get(p0.thumb)
     if (!f || !ok(f)) continue
     const s = await shrink(toBlob(f.data!, f.type!.split(';')[0]))
     if (s) out.push({ ...p, mime: s.mime, data: s.data, portrait: !s.w || !s.h || s.h >= s.w * 0.9 })

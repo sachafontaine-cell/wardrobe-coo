@@ -51,3 +51,24 @@ describe('editorial pages', () => {
     expect(FETCH_SCRIPT).toContain("p.action === 'fetch'")
   })
 })
+
+describe('style feeds', () => {
+  it('reads RSS items with their photos', async () => {
+    const { parseFeed, pickItems } = await import('./editorial')
+    const xml = `<rss><channel><item><title><![CDATA[How to Wear Linen Trousers &amp; Look Sharp]]></title><link>https://www.gq.com/story/linen</link><pubDate>Mon, 07 Dec 2026 10:00:00 GMT</pubDate><media:content url="https://media.gq.com/photos/abc/master/w_320/linen.jpg" medium="image"/></item>
+<item><title>The Best Red Carpet Looks of the Week</title><link>https://www.gq.com/story/rc</link></item>
+<item><title>Ryan Gosling's Off-Duty Uniform</title><link>https://www.gq.com/story/gosling</link><description>&lt;img src="https://media.gq.com/photos/def/master/w_640/g.jpg"&gt;</description></item>
+<item><title>Our Favorite Watches</title><link>https://www.gq.com/story/watches</link></item></channel></rss>`
+    const items = parseFeed(xml)
+    expect(items).toHaveLength(4)
+    expect(items[0].title).toBe('How to Wear Linen Trousers & Look Sharp')
+    expect(items[0].images).toEqual(['https://media.gq.com/photos/abc/master/w_320/linen.jpg'])
+    expect(items[2].images).toEqual(['https://media.gq.com/photos/def/master/w_640/g.jpg'])
+    expect(pickItems(items, 5).map((i) => i.link)).toEqual(['https://www.gq.com/story/linen', 'https://www.gq.com/story/gosling'])
+  })
+  it('reads Atom entries and filters by section', async () => {
+    const { parseFeed, pickItems } = await import('./editorial')
+    const xml = `<feed><entry><title>Street style from Pitti</title><link href="https://www.esquire.com/uk/style/a1/pitti/"/></entry><entry><title>Street style at the match</title><link href="https://www.esquire.com/uk/sport/a2/"/></entry></feed>`
+    expect(pickItems(parseFeed(xml), 5, /\/style\//).map((i) => i.link)).toEqual(['https://www.esquire.com/uk/style/a1/pitti/'])
+  })
+})

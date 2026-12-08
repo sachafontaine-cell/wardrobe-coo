@@ -235,7 +235,7 @@ async function modelNames(key: string): Promise<string[]> {
 const byVersion = (a: string, b: string) => parseFloat(b.slice(7)) - parseFloat(a.slice(7))
 let names$: Promise<string[]> | undefined
 let namesKey = ''
-const namesFor = (key: string) => {
+export const namesFor = (key: string) => {
   if (!names$ || namesKey !== key) { namesKey = key; names$ = modelNames(key).catch((e) => { names$ = undefined; throw e }) }
   return names$
 }

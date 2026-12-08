@@ -1,7 +1,7 @@
 // Magazine: a fresh issue of real outfit photos every few days, picked for Sacha's
-// style. Openly licensed photos come straight from Wikimedia Commons and Openverse
-// (no keys, no Google script), Gemini checks each against the profile, and every look
-// credits its photographer and links to the photo's own page.
+// style. With the photo helper, photos come from GQ's and Esquire's style feeds; openly
+// licensed photos from Wikimedia Commons and Openverse fill in (no keys needed). Gemini
+// ranks them against the profile, and every look credits and links to its source.
 import { type Look, type Profile } from './model'
 import { GeminiError, generate, parseLoose, withModels } from './gemini'
 import { type Photo, commons, openverse, withThumbs } from './photos'
@@ -15,7 +15,7 @@ export const ISSUE_SIZE = 12
 /** `web`: how the magazine search went (only when the photo helper is set up); `fromWeb`: looks that came from it. */
 export interface Issue { n: number; built: string; looks: Look[]; web?: WebStats & { error?: string }; fromWeb?: number }
 /** A story's searches: Commons and Openverse need no setup; `web` runs only with the photo helper script. */
-export interface Story { section: string; commons: string; openverse?: string; web: string; icon?: boolean }
+export interface Story { section: string; commons?: string; openverse?: string; web: string; match?: string; icon?: boolean }
 
 const KEY = 'magazine'
 export const getIssue = (): Issue | undefined => cacheGet<Issue>(KEY)
@@ -43,9 +43,9 @@ export function pieceOf(lookingFor: string): string {
 export function storiesFor(p: Profile, n: number, today = todayStr()): Story[] {
   const year = today.slice(0, 4)
   const sea = season(today)
-  const out: Story[] = iconsFor(p, n).map((who) => ({ section: who, icon: true, commons: `intitle:"${plain(who)}"`, openverse: plain(who), web: `${plain(who)}'s off-duty style and street style, ${year}` }))
+  const out: Story[] = iconsFor(p, n).map((who) => ({ section: who, icon: true, commons: `intitle:"${plain(who)}"`, openverse: plain(who), match: plain(who), web: `${plain(who)}'s off-duty style and street style, ${year}` }))
   const piece = pieceOf(p.lookingFor)
-  if (piece) out.push({ section: `Shopping for: ${piece}`, commons: `men ${piece} fashion`, openverse: `men ${piece} street style`, web: `how to wear men's ${piece}, ${sea} ${year}, grown-up and polished` })
+  if (piece) out.push({ section: `Shopping for: ${piece}`, commons: `men ${piece} fashion`, openverse: `men ${piece} street style`, match: piece, web: `how to wear men's ${piece}, ${sea} ${year}, grown-up and polished` })
   out.push({ section: 'Street style', commons: n % 2 ? 'intitle:"street style" men' : 'intitle:"Pitti Uomo"', web: `men's street style ${n % 2 ? 'Pitti Uomo' : 'Paris and Milan fashion week'} ${year}, smart casual, ${p.coreColors.slice(0, 2).join(' and ')}` })
   return out
 }
@@ -69,8 +69,10 @@ export function dedupe(found: Photo[], perStory = 8): Photo[] {
 export interface Verdict { i: number; keep: boolean; score: number; caption: string; pieces: string[]; who?: string }
 
 /** Picks the best looks: kept, scored high, varied across stories, best first. */
-export function choose(verdicts: Verdict[], storyOf: (i: number) => number, size = ISSUE_SIZE, perStory = 3, strict = true): Verdict[] {
-  const ok = verdicts.filter((v) => (strict ? v.keep && v.score >= 6 : v.score >= 4) && v.caption).sort((a, b) => b.score - a.score)
+/** `strict`: kept and 6+; `false`: 4+; a number: at least that score. */
+export function choose(verdicts: Verdict[], storyOf: (i: number) => number, size = ISSUE_SIZE, perStory = 3, strict: boolean | number = true): Verdict[] {
+  const pass = (v: Verdict) => (strict === true ? v.keep && v.score >= 6 : v.score >= (strict === false ? 4 : strict))
+  const ok = verdicts.filter((v) => pass(v) && v.caption).sort((a, b) => b.score - a.score)
   const count = new Map<number, number>()
   const out: Verdict[] = []
   for (const v of ok) {
@@ -135,18 +137,29 @@ export async function buildIssue(p: Profile, o: BuildOpts, today = todayStr()): 
   const prev = getIssue()
   const n = (prev?.n ?? 0) + 1
   const stories = storiesFor(p, n, today)
-  o.onStatus?.('Finding photos…')
+  const fixed = stories.length
+  o.onStatus?.('Opening GQ and Esquire…')
   let webError = ''
-  const web = o.helper ? await editorialPhotos(o.geminiKey, o.model, stories.map((st, q) => ({ q, text: st.web }))).catch((e) => { webError = String((e as Error)?.message ?? e).slice(0, 120); return [] as Photo[] }) : []
+  // Feed stories get their own section, named for the magazine ("GQ", "Esquire").
+  const storyFor = (site: string) => {
+    const k = stories.findIndex((st) => st.section === site)
+    if (k >= 0) return k
+    stories.push({ section: site, web: '' })
+    return stories.length - 1
+  }
+  const web = o.helper ? await editorialPhotos(o.geminiKey, o.model, { searches: stories.map((st, q) => ({ q, text: st.web, match: st.match })), storyFor }).catch((e) => { webError = String((e as Error)?.message ?? e).slice(0, 120); return [] as Photo[] }) : []
   const webStats = o.helper ? { ...(webError ? emptyStats() : lastStats), ...(webError ? { error: webError } : {}) } : undefined
+  o.onStatus?.('Finding photos…')
   // Commons and Openverse are mostly event photos, so with magazine photos they only fill in when there are few.
-  const open = web.length >= 24 ? [] : await Promise.all(stories.flatMap((st, q) => [
-    commons(q, st.commons).catch(() => [] as Photo[]),
+  const open = web.length >= 24 ? [] : await Promise.all(stories.slice(0, fixed).flatMap((st, q) => [
+    st.commons ? commons(q, st.commons).catch(() => [] as Photo[]) : Promise.resolve([] as Photo[]),
     st.openverse && !web.length ? openverse(q, st.openverse) : Promise.resolve([] as Photo[]),
   ]))
   // Editorial photos first; then portrait photos, which show outfits best; shuffled so issues differ.
-  const ordered = [...web, ...open.flat()].map((f) => ({ f, r: (f.data ? 0 : 2) + (f.portrait ? 0 : 1) + Math.random() * 0.9 })).sort((x, y) => x.r - y.r).map((x) => x.f)
-  const pool = dedupe(ordered, 10)
+  // Photos from the last issue go to the back, so a new issue looks new.
+  const before = new Set((prev?.looks ?? []).flatMap((l) => [l.image, l.thumb]))
+  const ordered = [...web, ...open.flat()].map((f) => ({ f, r: (before.has(f.image) || before.has(f.thumb) ? 10 : 0) + (f.data ? 0 : 2) + (f.portrait ? 0 : 1) + Math.random() * 0.9 })).sort((x, y) => x.r - y.r).map((x) => x.f)
+  const pool = dedupe(ordered, o.helper ? 14 : 10).slice(0, 64)
   if (!pool.length) throw new Error('No photos came back. Check your connection and try again.')
   o.onStatus?.(`Looking at ${pool.length} photos…`)
   const cands = [...pool.filter((c) => c.data), ...(await withThumbs(pool.filter((c) => !c.data))).filter((c) => c.data)]
@@ -160,12 +173,29 @@ export async function buildIssue(p: Profile, o: BuildOpts, today = todayStr()): 
       verdicts.push(...v.map((x) => ({ ...x, i: x.i + k })))
     } catch (e) { if (!verdicts.length && k + 16 >= cands.length) throw e }
   }
-  // Best looks first; if too few pass, fill with the nearest misses so an issue never comes back empty.
-  const picked = choose(verdicts, (i) => cands[i].q)
-  if (picked.length < 8) {
+  // Ranked, not rejected: the best looks first, then the nearest misses, so every issue is full.
+  // A photo from the last issue only comes back if nothing else is left.
+  const fresh = verdicts.filter((v) => !before.has(cands[v.i].image) && !before.has(cands[v.i].thumb))
+  const picked: Verdict[] = []
+  const fill = (from: Verdict[], perStory: number, strict: boolean | number) => {
+    if (picked.length >= ISSUE_SIZE) return
     const have = new Set(picked.map((v) => v.i))
-    picked.push(...choose(verdicts.filter((v) => !have.has(v.i)), (i) => cands[i].q, 8 - picked.length, 4, false))
+    const count = new Map<number, number>()
+    picked.forEach((v) => count.set(cands[v.i].q, (count.get(cands[v.i].q) ?? 0) + 1))
+    const left = from.filter((v) => !have.has(v.i))
+    // Each pass keeps the story mix: room left per story is perStory minus what it already has.
+    for (const v of choose(left, (i) => cands[i].q, ISSUE_SIZE * 2, perStory, strict)) {
+      const q = cands[v.i].q
+      if ((count.get(q) ?? 0) >= perStory) continue
+      count.set(q, (count.get(q) ?? 0) + 1)
+      picked.push(v)
+      if (picked.length >= ISSUE_SIZE) break
+    }
   }
+  fill(fresh, o.helper ? 4 : 3, true)
+  fill(fresh, 5, false)
+  fill(fresh, ISSUE_SIZE, 1)
+  fill(verdicts, ISSUE_SIZE, 1)
   if (!picked.length) throw new Error(`None of the ${cands.length} photos suited you this time.`)
   const looks: Look[] = picked.map((v) => {
     const c = cands[v.i]
@@ -228,5 +258,6 @@ export function webSummary(i: Issue): string {
   if (w.error) return `Magazine search failed: ${w.error}`
   const blocked = Object.entries(w.blocked).map(([k, n]) => `${k}${n > 1 ? ` ×${n}` : ''}`).join(', ')
   const head = i.fromWeb ? `${i.fromWeb} of ${i.looks.length} looks from magazines.` : 'No magazine looks this time.'
-  return `${head} Search: ${w.pages} pages (${w.magazinePages} GQ/Esquire), ${w.opened} opened, ${w.photos} photos, ${w.loaded} loaded.${blocked ? ` Not opened: ${blocked}.` : ''}${w.searchError ? ` Search error: ${w.searchError}` : ''}`
+  const feeds = Object.entries(w.feeds ?? {}).map(([k, n]) => `${k} ${n}`).join(', ')
+  return `${head} Feeds: ${feeds || 'none opened'}. ${w.pages} stories, ${w.opened} opened, ${w.photos} photos, ${w.loaded} loaded.${blocked ? ` Didn't open: ${blocked}.` : ''}${w.searchError ? ` Google search unavailable (${w.searchError}).` : ''}`
 }
