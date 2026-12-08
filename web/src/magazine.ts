@@ -58,7 +58,8 @@ export function dedupe(found: Photo[], perStory = 8): Photo[] {
   const seen = new Set<string>()
   const count = new Map<number, number>()
   return found.filter((f) => {
-    const keys = [f.page, f.image, f.thumb].filter(Boolean).map(normUrl)
+    // Photo addresses only: one story page holds many looks.
+    const keys = [f.image, f.thumb].filter(Boolean).map(normUrl)
     if (keys.some((k) => seen.has(k))) return false
     if ((count.get(f.q) ?? 0) >= perStory) return false
     keys.forEach((k) => seen.add(k))
@@ -119,8 +120,8 @@ Answer only JSON: {"looks":[{"i":0,"keep":true,"score":8,"caption":"…","pieces
   for (let attempt = 0; ; attempt++) {
     try { j = await withModels(key, model, (m) => generate(key, m, body, { timeoutMs: 120000 })); break } catch (e) {
       const err = e as GeminiError
-      if (!err.retryable || attempt >= 1) throw err
-      await new Promise((res) => setTimeout(res, err.status === 429 ? 20000 : 4000))
+      if (!err.retryable || attempt >= 3) throw err
+      await new Promise((res) => setTimeout(res, err.status === 429 ? 20000 : 5000 * (attempt + 1)))
     }
   }
   const raw = (j?.candidates?.[0]?.content?.parts ?? []).map((x: { text?: string }) => x.text ?? '').join('')
@@ -245,6 +246,8 @@ export const NIGHTLY_URL = 'magazine.json'
 /** Tonight's issue replaces the phone's only if it's newer and hasn't been taken already. */
 export function shouldAdopt(local: Issue | undefined, remote: Issue, adopted?: string): boolean {
   if (!remote?.at || !remote.looks?.length || adopted === remote.at) return false
+  // A thin overnight issue (a bad night for the feeds) doesn't replace a fuller one.
+  if (local && remote.looks.length < 6 && remote.looks.length < local.looks.length) return false
   return !local || (local.at ?? `${local.built}T00:00:00Z`) < remote.at
 }
 
@@ -289,5 +292,5 @@ export function webSummary(i: Issue): string {
   const blocked = Object.entries(w.blocked).map(([k, n]) => `${k}${n > 1 ? ` ×${n}` : ''}`).join(', ')
   const head = i.fromWeb ? `${i.fromWeb} of ${i.looks.length} looks from magazines.` : 'No magazine looks this time.'
   const feeds = Object.entries(w.feeds ?? {}).map(([k, n]) => `${k} ${n}`).join(', ')
-  return `${head} Feeds: ${feeds || 'none opened'}. ${w.pages} stories, ${w.opened} opened, ${w.photos} photos, ${w.loaded} loaded.${blocked ? ` Didn't open: ${blocked}.` : ''}${w.searchError ? ` Google search unavailable (${w.searchError}).` : ''}`
+  return `${head} Feeds: ${feeds || 'none opened'}. ${w.pages} stories, ${w.opened} opened, ${w.photos} photos, ${w.loaded} loaded.${blocked ? ` Didn't open: ${blocked}.` : ''}`
 }

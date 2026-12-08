@@ -48,8 +48,8 @@ describe('magazine', () => {
 describe('magazine search summary', () => {
   it('says how many looks came from magazines and what was blocked', async () => {
     const { webSummary } = await import('./magazine')
-    const w = { feeds: { GQ: 4, Esquire: 3 }, pages: 7, opened: 2, blocked: { 'GQ 403': 4 }, photos: 12, loaded: 9, searchError: 'gemini-3-flash: 400' }
-    expect(webSummary({ n: 1, built: '2026-12-07', looks: [], web: w, fromWeb: 0 })).toBe("No magazine looks this time. Feeds: GQ 4, Esquire 3. 7 stories, 2 opened, 12 photos, 9 loaded. Didn't open: GQ 403 ×4. Google search unavailable (gemini-3-flash: 400).")
+    const w = { feeds: { GQ: 4, Esquire: 3 }, pages: 7, opened: 2, blocked: { 'GQ 403': 4 }, photos: 12, loaded: 9 }
+    expect(webSummary({ n: 1, built: '2026-12-07', looks: [], web: w, fromWeb: 0 })).toBe("No magazine looks this time. Feeds: GQ 4, Esquire 3. 7 stories, 2 opened, 12 photos, 9 loaded. Didn't open: GQ 403 ×4.")
     expect(webSummary({ n: 1, built: '2026-12-07', looks: [] })).toBe('')
   })
 })
@@ -73,6 +73,7 @@ describe('nightly issue', () => {
     expect(shouldAdopt({ n: 7, built: '2026-12-09', at: '2026-12-09T15:00:00Z', looks: [] }, remote)).toBe(false)
     expect(shouldAdopt(undefined, remote, '2026-12-09T10:05:00Z')).toBe(false)
     expect(shouldAdopt(undefined, { ...remote, looks: [] })).toBe(false)
+    expect(shouldAdopt({ n: 7, built: '2026-12-08', at: '2026-12-08T21:00:00Z', looks: [look, look, look] }, remote)).toBe(false)
   })
 })
 

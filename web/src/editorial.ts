@@ -1,8 +1,6 @@
 // Editorial photos for the Magazine. The photo helper script (or, overnight, GitHub)
-// opens the style feeds of GQ, Esquire, Mr Porter, Valet and Die, Workwear!, then the
-// stories they list, and the app picks out the outfit photos. Google search adds pages only where the key includes
-// it for free. Each look links back to the page it came from.
-import { generate, namesFor } from './gemini'
+// opens the style feeds of GQ, Esquire, Valet and Die, Workwear!, then the stories they
+// list, and the app picks out the outfit photos. Each look links back to its page.
 import { fetchVia } from './fetcher'
 import { type Photo, shrink } from './photos'
 
@@ -114,32 +112,15 @@ export function readPage(html: string, fetchedUrl: string, maxImages = 12): Page
   return { url, title, site, images: images.slice(0, maxImages) }
 }
 
-/** Style feeds the helper opens every issue. GQ and Esquire first; the rest back them up. */
-/** `list`: a section page with no feed; its story links are the ones that match. */
-export const FEEDS: { site: string; url: string; only?: RegExp; list?: RegExp }[] = [
-  { site: 'GQ', url: 'https://www.gq.com/feed/style/rss' },
+/** Style feeds opened every issue: the magazines Sacha picked. */
+export const FEEDS: { site: string; url: string; only?: RegExp }[] = [
+  { site: 'GQ', url: 'https://www.gq.com/feed/rss', only: /\/(story|gallery)\// },
   { site: 'Esquire', url: 'https://www.esquire.com/rss/style.xml/' },
-  { site: 'Mr Porter', url: 'https://www.mrporter.com/en-us/journal/fashion', list: /\/en-[a-z]{2}\/journal\/fashion\/[a-z0-9-]+-\d{6,}/g },
   { site: 'Valet', url: 'https://www.valetmag.com/distribution/rss_style.xml', only: /\/style\// },
   { site: 'Die, Workwear!', url: 'https://dieworkwear.com/feed/' },
   { site: 'GQ UK', url: 'https://www.gq-magazine.co.uk/feed/rss', only: /\/(fashion|style|gallery)\// },
   { site: 'Esquire UK', url: 'https://www.esquire.com/uk/rss/all.xml/', only: /\/style\// },
-  { site: 'Permanent Style', url: 'https://www.permanentstyle.com/feed' },
 ]
-
-/** Story links on a section page that has no feed (Mr Porter's Journal), newest first, titles from their addresses. */
-export function listLinks(html: string, base: string, pattern: RegExp): FeedItem[] {
-  const seen = new Set<string>()
-  const out: FeedItem[] = []
-  for (const path of html.replace(/\\u002F/gi, '/').replace(/\\\//g, '/').match(pattern) ?? []) {
-    const link = absolute(path, base)
-    if (!link || seen.has(link)) continue
-    seen.add(link)
-    const slug = link.replace(/-\d{6,}$/, '').split('/').pop() ?? ''
-    out.push({ title: slug.replace(/-/g, ' '), link, images: [], date: 0 })
-  }
-  return out
-}
 
 export interface FeedItem { title: string; link: string; images: string[]; date: number }
 
@@ -180,31 +161,6 @@ export function pickItems(items: FeedItem[], n: number, only?: RegExp): FeedItem
 export const MAGAZINES = ['gq.com', 'gq-magazine.co.uk', 'esquire.com', 'esquire.co.uk', 'mrporter.com']
 export const isMagazine = (site: string) => MAGAZINES.some((d) => site.toLowerCase().replace(/^www\./, '').endsWith(d))
 
-/** Gemini's Google search, only with a model whose search is included (free keys: 2.5 Flash-Lite). Stops at the first refusal. */
-export async function findPages(key: string, model: string, searches: { q: number; text: string }[], perStory = 3): Promise<{ url: string; q: number; site: string }[]> {
-  let names: string[] = []
-  try { names = await namesFor(key) } catch { /* offline */ }
-  const searchModel = ['gemini-2.5-flash-lite'].find((m) => names.includes(m)) ?? model
-  const out: { url: string; q: number; site: string }[] = []
-  for (const s of searches) {
-    const body = {
-      contents: [{ role: 'user', parts: [{ text: `Search GQ (gq.com) and Esquire (esquire.com) for ${perStory + 2} recent pages with full-length photos of men's outfits: ${s.text}. Prefer street style galleries, fashion editorials and "how to wear" stories. Avoid red carpet, premieres and award shows. List their titles.` }] }],
-      tools: [{ google_search: {} }],
-    }
-    try {
-      const j = await generate(key, searchModel, body, { timeoutMs: 45000, thinking: false })
-      const chunks: { web?: { uri?: string; title?: string } }[] = j?.candidates?.[0]?.groundingMetadata?.groundingChunks ?? []
-      const all = chunks.filter((c) => c.web?.uri)
-      const mags = all.filter((c) => isMagazine(c.web?.title ?? ''))
-      ;[...mags, ...all.filter((c) => !mags.includes(c))].slice(0, perStory).forEach((c) => out.push({ url: c.web!.uri!, q: s.q, site: c.web?.title ?? '' }))
-    } catch (e) {
-      lastStats.searchError = `${searchModel}: ${String((e as Error)?.message ?? e).slice(0, 80)}`
-      break
-    }
-  }
-  return out
-}
-
 const toBlob = (b64: string, type: string) => {
   const bin = atob(b64)
   const bytes = new Uint8Array(bin.length)
@@ -213,7 +169,7 @@ const toBlob = (b64: string, type: string) => {
 }
 
 /** What happened on the last magazine search, shown at the end of the issue so problems are visible. */
-export interface WebStats { feeds: Record<string, number>; pages: number; opened: number; blocked: Record<string, number>; photos: number; loaded: number; searchError?: string }
+export interface WebStats { feeds: Record<string, number>; pages: number; opened: number; blocked: Record<string, number>; photos: number; loaded: number }
 export const emptyStats = (): WebStats => ({ feeds: {}, pages: 0, opened: 0, blocked: {}, photos: 0, loaded: 0 })
 export let lastStats: WebStats = emptyStats()
 const host = (u: string) => { try { return new URL(u).hostname.replace(/^www\./, '') } catch { return '?' } }
@@ -237,18 +193,16 @@ export async function editorialPhotos(key: string, model: string, o: EditorialOp
   for (const f of FEEDS) {
     const r = feeds.find((x) => x.url === f.url)
     if (!r?.text || r.status >= 400) { miss(f.site, r?.status ?? 0); continue }
-    const items = pickItems(f.list ? listLinks(r.text, f.url, f.list) : parseFeed(r.text), 4, f.only)
+    const items = pickItems(parseFeed(r.text), 5, f.only)
     lastStats.feeds[f.site] = items.length
     for (const it of items) {
       const named = o.searches.find((s) => s.match && it.title.toLowerCase().includes(s.match.toLowerCase()))
       pages.push({ url: it.link, q: named?.q ?? o.storyFor(f.site), site: f.site, images: it.images, title: it.title })
     }
   }
-  // 2. Google search adds pages where the key includes it.
-  for (const p of await findPages(key, model, o.searches)) pages.push({ ...p, images: [], title: '' })
   lastStats.pages = pages.length
   if (!pages.length) return []
-  // 3. Open each story and read its photos.
+  // 2. Open each story and read its photos.
   const opened = await fetchVia(pages.map((p) => p.url), { batch: 6, text: 500000 })
   const photos: Photo[] = []
   const count = new Map<number, number>()
@@ -273,7 +227,7 @@ export async function editorialPhotos(key: string, model: string, o: EditorialOp
   }
   lastStats.photos = photos.length
   if (!photos.length) return []
-  // 4. Download the photos (uncropped first, then as the page showed them) for Gemini to look at.
+  // 3. Download the photos (uncropped first, then as the page showed them) for Gemini to look at.
   const ok = (f?: { data?: string; type?: string; status: number }) => !!f?.data && !!f.type?.startsWith('image/') && f.status < 400
   const first = new Map((await fetchVia(photos.map((p) => p.image), { batch: 6, max: 2_500_000 })).map((f) => [f.url, f]))
   const retry = photos.filter((p) => !ok(first.get(p.image)) && p.thumb !== p.image).map((p) => p.thumb)

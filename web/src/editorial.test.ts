@@ -74,19 +74,6 @@ describe('style feeds', () => {
 })
 
 describe('Mr Porter Journal', () => {
-  it('lists fashion stories from the section page', async () => {
-    const { listLinks, pickItems } = await import('./editorial')
-    const html = `<a href="/en-us/journal/fashion/party-season-outfits-25116544">x</a><a href="/en-us/journal/fashion/party-season-outfits-25116544">y</a>
-<script>{"u":"/en-us/journal/fashion/white-jeans-in-winter-25778046"}</script><a href="/en-us/journal/fashion/staff-picks-holiday-gifts-25774982">g</a><a href="/en-us/journal/watches/x-25000000">w</a>`
-    const items = listLinks(html, 'https://www.mrporter.com/en-us/journal/fashion', /\/en-[a-z]{2}\/journal\/fashion\/[a-z0-9-]+-\d{6,}/g)
-    expect(items.map((i) => i.link)).toEqual([
-      'https://www.mrporter.com/en-us/journal/fashion/party-season-outfits-25116544',
-      'https://www.mrporter.com/en-us/journal/fashion/white-jeans-in-winter-25778046',
-      'https://www.mrporter.com/en-us/journal/fashion/staff-picks-holiday-gifts-25774982',
-    ])
-    expect(items[0].title).toBe('party season outfits')
-    expect(pickItems(items, 5).map((i) => i.title)).toEqual(['party season outfits', 'white jeans in winter'])
-  })
   it('asks for large Journal photos from the page data', async () => {
     const { galleryImages } = await import('./editorial')
     const html = `{"img":"/content/images/cms/ycm/resource/blob/25116600/abc123/look-1-data.jpg/w400_q80.jpg"} <img src="https://www.mrporter.com/content/images/cms/ycm/resource/blob/25116600/abc123/look-1-data.jpg/w1000_q80.jpg">`
