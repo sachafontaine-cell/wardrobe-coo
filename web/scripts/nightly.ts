@@ -17,14 +17,17 @@ const OUT = 'dist/magazine.json'
 
 async function published(): Promise<Issue | null> {
   try {
-    const r = await fetch(LIVE, { cache: 'no-store' })
+    // The query skips GitHub's 10-minute cache, so a push right after a nightly run keeps the new issue.
+    const r = await fetch(`${LIVE}?t=${Date.now()}`, { cache: 'no-store' })
     return r.ok ? (await r.json()) as Issue : null
   } catch { return null }
 }
 
+const list = (i: Issue) => i.looks.forEach((l, k) => console.log(`${k + 1}. ${l.source} | ${l.section} | ${l.caption}`))
+
 const keep = (prev: Issue | null, why: string) => {
   console.log(why)
-  if (prev) { writeFileSync(OUT, JSON.stringify(prev)); console.log(`Kept issue ${prev.n} from ${prev.built}.`) }
+  if (prev) { writeFileSync(OUT, JSON.stringify(prev)); console.log(`Kept issue ${prev.n} from ${prev.at ?? prev.built}.`); list(prev) }
 }
 
 async function main() {
@@ -45,6 +48,7 @@ async function main() {
     const issue = await buildIssue(defaultProfile(), { geminiKey: key, model, helper: true, prev, save: false, nightly: true, onStatus: (s) => console.log(s) })
     writeFileSync(OUT, JSON.stringify(issue))
     console.log(`Issue ${issue.n}: ${issue.looks.length} looks. ${webSummary(issue)}`)
+    list(issue)
   } catch (e) {
     keep(prev, `Couldn't build tonight's issue: ${String((e as Error)?.message ?? e)}`)
   }
