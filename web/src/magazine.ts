@@ -68,7 +68,18 @@ export function dedupe(found: Photo[], perStory = 8): Photo[] {
   })
 }
 
-export interface Verdict { i: number; keep: boolean; score: number; caption: string; pieces: string[]; who?: string }
+/** `keep` is worked out from the editor's checks: a man's outfit, shown at least to the knee, not baggy, no coat or jacket, not an event. */
+export interface Verdict { i: number; keep: boolean; score: number; caption: string; pieces: string[]; who?: string; full?: boolean; baggy?: boolean; outerwear?: boolean; outfit?: boolean }
+
+type Checks = Partial<Verdict> & { event?: boolean }
+/** The editor answers plain yes/no checks; the rules are applied here, so they always hold. */
+export function verdictOf(v: Checks): Verdict {
+  const outfit = v.outfit !== false, full = v.full !== false, baggy = !!v.baggy, outerwear = !!v.outerwear
+  return {
+    i: v.i!, keep: outfit && full && !baggy && !outerwear && !v.event, score: Number(v.score) || 0, caption: String(v.caption ?? '').trim(),
+    pieces: Array.isArray(v.pieces) ? v.pieces.map(String).slice(0, 5) : [], who: v.who ? String(v.who) : undefined, full, baggy, outerwear, outfit,
+  }
+}
 
 /** Picks the best looks: kept, scored high, varied across stories, best first. */
 /** `strict`: kept and 6+; `false`: 4+; a number: at least that score. */
@@ -99,20 +110,23 @@ function styleBrief(p: Profile): string {
 
 /** Gemini looks at each thumbnail (or title) and says whether it suits Sacha, and why. */
 async function judge(key: string, model: string, p: Profile, cands: Photo[], stories: Story[]): Promise<Verdict[]> {
-  const parts: object[] = [{ text: `You are the editor of Sacha's personal style magazine. For each numbered candidate photo, decide if it is a real, clear, FULL-LENGTH photo of a man's outfit (head to shoes, or at least to below the knees) that Sacha could wear and that suits him. The look should feel like a GQ or Esquire street-style or editorial photo.
+  const parts: object[] = [{ text: `You are the editor of Sacha's personal style magazine. Look at each numbered candidate photo and answer plain checks about it, then score how well the outfit suits him. The magazine should feel like GQ or Esquire street style and editorials.
 
 ${styleBrief(p)}
 
-HARD RULES, always keep:false and score at most 3: any baggy, oversized, wide-leg, slouchy or drop-shoulder cut; any look where a coat, jacket, overshirt, shacket, parka, gilet, blazer or sport coat is worn; rugged workwear or dad-style looks; hot-weather beachwear and swimwear.
-Also reject: waist-up, head-and-shoulders or close-up crops (the trousers or shorts must show), red carpet, premieres, award shows, press walls with logos, stage shots, no person or outfit visible, collages, product flat-lays, text-heavy graphics, women's looks, costumes, tuxedos and other black tie, loud colors or patterns, off-palette near the face, logos, anything boxy, anything that breaks a hard no, and duplicates of the same photo.
-Score 0-10 for how well it suits him (tailored, trim fit 40%, palette 30%, wearable for his life 15%, timeless 15%). The best looks are sharp and tailored: a fitted shirt or knit polo, a fine-gauge sweater, tapered trousers with a clean break, polished shoes or clean sneakers.
-caption: one sentence, max 18 words, saying why it suits him or the one swap that would make it his (e.g. "Swap the white tee for cream"). Write it for Sacha as a reader, even when keep is false: never describe the photo's crop or say why it was rejected.
-pieces: the 2-5 garments and shoes worn, plainly named with color (e.g. "olive overshirt").
+For each candidate:
+outfit: true if it shows a man's real outfit (not a woman, not a product flat-lay, collage, graphic, costume, swimwear or shirtless shot).
+full: true if the trousers or shorts show at least to the knee (false for waist-up, head-and-shoulders and close-up crops).
+baggy: true if any piece is baggy, oversized, wide-leg, slouchy or drop-shoulder. Trim, tailored and regular-tapered fits are false.
+outerwear: true if a coat, jacket, overshirt, shacket, parka, gilet, blazer or sport coat is worn. Cardigans, sweaters, knit polos and shirts are not outerwear.
+event: true for red carpet, premieres, award shows, press walls and stage shots.
+score: 0-10 for the outfit itself: tailored, trim fit 40%, palette 30%, wearable for his life 15%, timeless 15%. Sharp silver-fox looks score high: a fitted shirt or knit polo, a fine-gauge sweater, tapered trousers with a clean break, polished shoes or clean sneakers. Rugged workwear, dad style, loud colors or patterns, logos, black tie and anything boxy score low.
+caption: one sentence, max 18 words, for Sacha: why it suits him, or the one swap that would make it his (e.g. "Swap the white tee for cream"). Never mention the photo or its crop.
+pieces: the 2-5 garments and shoes worn, plainly named with color (e.g. "navy knit polo").
 who: the story's man's name only if the candidate's title names him; else omit.
+If a candidate has no photo attached, judge from its title alone and score it at most 6.
 
-Prefer mild-weather, everyday and street-style looks; an event photo only if it isn't a red carpet and the outfit is smart casual. If a candidate has no photo attached, judge from its title alone: keep it only if the title clearly describes a suitable men's outfit, and score it at most 6.
-
-Answer only JSON: {"looks":[{"i":0,"keep":true,"score":8,"caption":"…","pieces":["…"],"who":"…"}]} with one entry per candidate.` }]
+Answer only JSON: {"looks":[{"i":0,"outfit":true,"full":true,"baggy":false,"outerwear":false,"event":false,"score":8,"caption":"…","pieces":["…"],"who":"…"}]} with one entry per candidate.` }]
   cands.forEach((c, i) => {
     parts.push({ text: `Candidate ${i} (story: ${stories[c.q]?.section ?? ''}; title: ${c.title.slice(0, 120)})` })
     if (c.data && c.mime) parts.push({ inline_data: { mime_type: c.mime, data: c.data } })
@@ -127,11 +141,8 @@ Answer only JSON: {"looks":[{"i":0,"keep":true,"score":8,"caption":"…","pieces
     }
   }
   const raw = (j?.candidates?.[0]?.content?.parts ?? []).map((x: { text?: string }) => x.text ?? '').join('')
-  const parsed = parseLoose(raw) as { looks?: Partial<Verdict>[] } | undefined
-  return (parsed?.looks ?? []).filter((v) => typeof v.i === 'number' && v.i >= 0 && v.i < cands.length).map((v) => ({
-    i: v.i!, keep: !!v.keep, score: Number(v.score) || 0, caption: String(v.caption ?? '').trim(),
-    pieces: Array.isArray(v.pieces) ? v.pieces.map(String).slice(0, 5) : [], who: v.who ? String(v.who) : undefined,
-  }))
+  const parsed = parseLoose(raw) as { looks?: Checks[] } | undefined
+  return (parsed?.looks ?? []).filter((v) => typeof v.i === 'number' && v.i >= 0 && v.i < cands.length).map(verdictOf)
 }
 
 /** `prev`: the last issue, when it isn't on this device (overnight builds); `save`: keep it on this device. */
@@ -187,7 +198,10 @@ export async function buildIssue(p: Profile, o: BuildOpts, today = todayStr()): 
     try {
       const v = await judge(o.geminiKey, o.model, p, batch, stories)
       verdicts.push(...v.map((x) => ({ ...x, i: x.i + k })))
-    } catch (e) { if (!verdicts.length && k + 16 >= cands.length) throw e }
+    } catch (e) {
+      o.onStatus?.(`A batch of photos couldn't be judged: ${String((e as Error)?.message ?? e).slice(0, 100)}`)
+      if (!verdicts.length && k + 16 >= cands.length) throw e
+    }
   }
   // Ranked, not rejected: the best looks first, then the nearest misses, so every issue is full.
   // A photo from the last issue only comes back if nothing else is left.
@@ -214,8 +228,11 @@ export async function buildIssue(p: Profile, o: BuildOpts, today = todayStr()): 
   fill(kept(fresh), 5, 4)
   fill(kept(fresh), ISSUE_SIZE, 1)
   fill(kept(verdicts), ISSUE_SIZE, 1)
+  // Then cropped photos that still follow his rules (nothing baggy, no coats or jackets).
+  const rules = (l: Verdict[]) => l.filter((v) => v.outfit && !v.baggy && !v.outerwear)
+  fill(rules(fresh), ISSUE_SIZE, 4)
   if (picked.length < 6) { fill(fresh, ISSUE_SIZE, 4); fill(verdicts, ISSUE_SIZE, 1) }
-  o.onStatus?.(`Kept ${verdicts.filter((v) => v.keep).length} of ${verdicts.length} photos (${verdicts.filter((v) => v.keep && v.score >= 6).length} scored 6+).`)
+  o.onStatus?.(`Judged ${verdicts.length}: ${verdicts.filter((v) => v.keep).length} kept, ${verdicts.filter((v) => v.baggy).length} baggy, ${verdicts.filter((v) => v.outerwear).length} with outerwear, ${verdicts.filter((v) => !v.full).length} cropped.`)
   if (!picked.length) throw new Error(`None of the ${cands.length} photos suited you this time.`)
   const looks: Look[] = picked.map((v) => {
     const c = cands[v.i]
