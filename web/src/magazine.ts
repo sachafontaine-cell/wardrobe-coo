@@ -225,9 +225,11 @@ export async function buildIssue(p: Profile, o: BuildOpts, today = todayStr()): 
   // Only looks the editor kept (none baggy, no coats or jackets) fill the issue; the rest only if it would be nearly empty.
   const kept = (l: Verdict[]) => l.filter((v) => v.keep)
   fill(fresh, o.helper ? 4 : 3, true)
-  fill(kept(fresh), 5, 6)
-  fill(kept(fresh), ISSUE_SIZE, 5)
-  fill(kept(verdicts), ISSUE_SIZE, 5)
+  // No one source takes over the issue: at most 4 looks per story while it can still fill.
+  fill(kept(fresh), 4, 6)
+  fill(kept(fresh), 4, 5)
+  fill(kept(verdicts), 4, 5)
+  if (picked.length < 8) fill(kept(verdicts), 6, 5)
   // Only if the issue would be nearly empty: weaker looks that still follow his rules.
   if (picked.length < 6) fill(kept(verdicts), ISSUE_SIZE, 3)
   if (picked.length < 6) fill(verdicts.filter((v) => v.outfit && !v.baggy && !v.outerwear), ISSUE_SIZE, 3)
