@@ -78,12 +78,13 @@ describe('nightly issue', () => {
 })
 
 describe('editor checks', () => {
-  it('keeps only full, trim looks with no outerwear', async () => {
+  it('keeps only trim looks with no outerwear', async () => {
     const { verdictOf } = await import('./magazine')
     expect(verdictOf({ i: 0, outfit: true, full: true, baggy: false, outerwear: false, score: 8 }).keep).toBe(true)
     expect(verdictOf({ i: 0, full: true, baggy: true, score: 8 }).keep).toBe(false)
     expect(verdictOf({ i: 0, full: true, outerwear: true, score: 9 }).keep).toBe(false)
-    expect(verdictOf({ i: 0, full: false, score: 9 }).keep).toBe(false)
+    expect(verdictOf({ i: 0, full: false, score: 9 }).keep).toBe(true)
+    expect(verdictOf({ i: 0, full: true, score: 8 }).score).toBeGreaterThan(verdictOf({ i: 0, full: false, score: 8 }).score)
     expect(verdictOf({ i: 0, event: true, score: 9 }).keep).toBe(false)
   })
 })

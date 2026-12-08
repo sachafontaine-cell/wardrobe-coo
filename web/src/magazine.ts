@@ -68,7 +68,7 @@ export function dedupe(found: Photo[], perStory = 8): Photo[] {
   })
 }
 
-/** `keep` is worked out from the editor's checks: a man's outfit, shown at least to the knee, not baggy, no coat or jacket, not an event. */
+/** `keep` is worked out from the editor's checks: a man's outfit, not baggy, no coat or jacket, not an event. Full-length photos rank a little higher. */
 export interface Verdict { i: number; keep: boolean; score: number; caption: string; pieces: string[]; who?: string; full?: boolean; baggy?: boolean; outerwear?: boolean; outfit?: boolean }
 
 type Checks = Partial<Verdict> & { event?: boolean }
@@ -76,7 +76,7 @@ type Checks = Partial<Verdict> & { event?: boolean }
 export function verdictOf(v: Checks): Verdict {
   const outfit = v.outfit !== false, full = v.full !== false, baggy = !!v.baggy, outerwear = !!v.outerwear
   return {
-    i: v.i!, keep: outfit && full && !baggy && !outerwear && !v.event, score: Number(v.score) || 0, caption: String(v.caption ?? '').trim(),
+    i: v.i!, keep: outfit && !baggy && !outerwear && !v.event, score: (Number(v.score) || 0) + (full ? 0.5 : 0), caption: String(v.caption ?? '').trim(),
     pieces: Array.isArray(v.pieces) ? v.pieces.map(String).slice(0, 5) : [], who: v.who ? String(v.who) : undefined, full, baggy, outerwear, outfit,
   }
 }
@@ -115,7 +115,7 @@ async function judge(key: string, model: string, p: Profile, cands: Photo[], sto
 ${styleBrief(p)}
 
 For each candidate:
-outfit: true if it shows a man's real outfit (not a woman, not a product flat-lay, collage, graphic, costume, swimwear or shirtless shot).
+outfit: true if it shows a man's real outfit (not a woman, not a product flat-lay, collage, graphic, costume, swimwear, gym or running gear, or shirtless shot).
 full: true if the trousers or shorts show at least to the knee (false for waist-up, head-and-shoulders and close-up crops).
 baggy: true if any piece is baggy, oversized, wide-leg, slouchy or drop-shoulder. Trim, tailored and regular-tapered fits are false.
 outerwear: true if a coat, jacket, overshirt, shacket, parka, gilet, blazer or sport coat is worn. Cardigans, sweaters, knit polos and shirts are not outerwear.
@@ -225,13 +225,12 @@ export async function buildIssue(p: Profile, o: BuildOpts, today = todayStr()): 
   // Only looks the editor kept (none baggy, no coats or jackets) fill the issue; the rest only if it would be nearly empty.
   const kept = (l: Verdict[]) => l.filter((v) => v.keep)
   fill(fresh, o.helper ? 4 : 3, true)
-  fill(kept(fresh), 5, 4)
-  fill(kept(fresh), ISSUE_SIZE, 1)
-  fill(kept(verdicts), ISSUE_SIZE, 1)
-  // Then cropped photos that still follow his rules (nothing baggy, no coats or jackets).
-  const rules = (l: Verdict[]) => l.filter((v) => v.outfit && !v.baggy && !v.outerwear)
-  fill(rules(fresh), ISSUE_SIZE, 4)
-  if (picked.length < 6) { fill(fresh, ISSUE_SIZE, 4); fill(verdicts, ISSUE_SIZE, 1) }
+  fill(kept(fresh), 5, 6)
+  fill(kept(fresh), ISSUE_SIZE, 5)
+  fill(kept(verdicts), ISSUE_SIZE, 5)
+  // Only if the issue would be nearly empty: weaker looks that still follow his rules.
+  if (picked.length < 6) fill(kept(verdicts), ISSUE_SIZE, 3)
+  if (picked.length < 6) fill(verdicts.filter((v) => v.outfit && !v.baggy && !v.outerwear), ISSUE_SIZE, 3)
   o.onStatus?.(`Judged ${verdicts.length}: ${verdicts.filter((v) => v.keep).length} kept, ${verdicts.filter((v) => v.baggy).length} baggy, ${verdicts.filter((v) => v.outerwear).length} with outerwear, ${verdicts.filter((v) => !v.full).length} cropped.`)
   if (!picked.length) throw new Error(`None of the ${cands.length} photos suited you this time.`)
   const looks: Look[] = picked.map((v) => {
