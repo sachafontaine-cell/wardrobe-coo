@@ -158,15 +158,24 @@ export async function buildIssue(p: Profile, o: BuildOpts, today = todayStr()): 
   const webStats = o.helper ? { ...(webError ? emptyStats() : lastStats), ...(webError ? { error: webError } : {}) } : undefined
   o.onStatus?.('Finding photos…')
   // Commons and Openverse are mostly event photos, so with magazine photos they only fill in when there are few.
-  const open = web.length >= 24 ? [] : await Promise.all(stories.slice(0, fixed).flatMap((st, q) => [
-    st.commons ? commons(q, st.commons).catch(() => [] as Photo[]) : Promise.resolve([] as Photo[]),
-    st.openverse && !web.length ? openverse(q, st.openverse) : Promise.resolve([] as Photo[]),
-  ]))
+  // Overnight, Pitti Uomo and street-style photos join in: tailored menswear the feeds are short of in winter.
+  const street = stories.findIndex((st) => st.section === 'Street style')
+  const open = web.length >= 24 && !o.nightly ? [] : await Promise.all([
+    ...stories.slice(0, fixed).flatMap((st, q) => [
+      st.commons ? commons(q, st.commons).catch(() => [] as Photo[]) : Promise.resolve([] as Photo[]),
+      st.openverse && !web.length ? openverse(q, st.openverse) : Promise.resolve([] as Photo[]),
+    ]),
+    ...(o.nightly && street >= 0 ? ['intitle:"Pitti Uomo"', 'intitle:"street style" men', 'intitle:"Pitti" menswear'].map((q) => commons(street, q, 40).catch(() => [] as Photo[])) : []),
+  ])
   // Editorial photos first; then portrait photos, which show outfits best; shuffled so issues differ.
   // Photos from the last issue go to the back, so a new issue looks new.
   const before = new Set((prev?.looks ?? []).flatMap((l) => [l.image, l.thumb]))
-  const ordered = [...web, ...open.flat()].map((f) => ({ f, r: (before.has(f.image) || before.has(f.thumb) ? 10 : 0) + (f.data ? 0 : 2) + (f.portrait ? 0 : 1) + Math.random() * 0.9 })).sort((x, y) => x.r - y.r).map((x) => x.f)
-  const pool = dedupe(ordered, o.helper ? sizes(o.nightly).perStory : 10).slice(0, sizes(o.nightly).pool)
+  const order = (list: Photo[]) => list.map((f) => ({ f, r: (before.has(f.image) || before.has(f.thumb) ? 10 : 0) + (f.data ? 0 : 2) + (f.portrait ? 0 : 1) + Math.random() * 0.9 })).sort((x, y) => x.r - y.r).map((x) => x.f)
+  const size = sizes(o.nightly)
+  // Overnight, a quarter of the photos looked at are kept for street style.
+  const pool = o.nightly
+    ? dedupe([...order(web).slice(0, size.pool * 3 / 4), ...order(open.flat())], size.perStory).slice(0, size.pool)
+    : dedupe(order([...web, ...open.flat()]), o.helper ? size.perStory : 10).slice(0, size.pool)
   if (!pool.length) throw new Error('No photos came back. Check your connection and try again.')
   o.onStatus?.(`Looking at ${pool.length} photos…`)
   const cands = [...pool.filter((c) => c.data), ...(await withThumbs(pool.filter((c) => !c.data))).filter((c) => c.data)]
@@ -199,12 +208,14 @@ export async function buildIssue(p: Profile, o: BuildOpts, today = todayStr()): 
       if (picked.length >= ISSUE_SIZE) break
     }
   }
+  // Only looks the editor kept (none baggy, no coats or jackets) fill the issue; the rest only if it would be nearly empty.
+  const kept = (l: Verdict[]) => l.filter((v) => v.keep)
   fill(fresh, o.helper ? 4 : 3, true)
-  fill(fresh, 5, false)
-  fill(fresh, ISSUE_SIZE, 4)
-  fill(verdicts, ISSUE_SIZE, 4)
-  // Looks that break a hard rule (baggy, outerwear) score 3 or less: only if the issue would be nearly empty.
-  if (picked.length < 6) { fill(fresh, ISSUE_SIZE, 1); fill(verdicts, ISSUE_SIZE, 1) }
+  fill(kept(fresh), 5, 4)
+  fill(kept(fresh), ISSUE_SIZE, 1)
+  fill(kept(verdicts), ISSUE_SIZE, 1)
+  if (picked.length < 6) { fill(fresh, ISSUE_SIZE, 4); fill(verdicts, ISSUE_SIZE, 1) }
+  o.onStatus?.(`Kept ${verdicts.filter((v) => v.keep).length} of ${verdicts.length} photos (${verdicts.filter((v) => v.keep && v.score >= 6).length} scored 6+).`)
   if (!picked.length) throw new Error(`None of the ${cands.length} photos suited you this time.`)
   const looks: Look[] = picked.map((v) => {
     const c = cands[v.i]
