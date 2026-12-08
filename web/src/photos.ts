@@ -85,8 +85,13 @@ async function small(url: string, max = 448): Promise<{ mime: string; data: stri
   } catch { return undefined } finally { clearTimeout(t) }
 }
 
+export type Shrunk = { mime: string; data: string; w?: number; h?: number }
+/** Set by the overnight build, which runs on a server with no canvas. */
+export const imageEnv: { shrink?: (blob: Blob, max: number) => Promise<Shrunk | undefined> } = {}
+
 /** Shrinks a photo to a small JPEG and returns it as base64. */
-export async function shrink(blob: Blob, max = 448): Promise<{ mime: string; data: string; w?: number; h?: number } | undefined> {
+export async function shrink(blob: Blob, max = 448): Promise<Shrunk | undefined> {
+  if (imageEnv.shrink) return imageEnv.shrink(blob, max).catch(() => undefined)
   let w: number | undefined, h: number | undefined
   try {
     if (!blob.type.startsWith('image/') || blob.type.includes('svg')) return undefined

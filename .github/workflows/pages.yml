@@ -4,12 +4,16 @@ on:
   push:
     branches: [main]
     paths: ['web/**', '.github/workflows/pages.yml']
+  # Tonight's Magazine issue: 10:00 UTC is 2am Pacific (3am in summer).
+  schedule:
+    - cron: '0 10 * * *'
   workflow_dispatch:
 
 permissions:
   contents: read
   pages: write
   id-token: write
+  actions: write
 
 concurrency:
   group: pages
@@ -34,6 +38,18 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run build
+      # The Magazine: a new issue on the nightly run; otherwise keep the one already published.
+      - name: Magazine issue
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          TZ: America/Los_Angeles
+        run: npx tsx scripts/nightly.ts ${{ github.event_name == 'push' && '--carry' || '' }}
+      # GitHub pauses scheduled runs after 60 days without commits; this keeps the nightly issue going.
+      - name: Keep the nightly schedule on
+        if: github.event_name == 'schedule'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/pages.yml/enable" || true
       - uses: actions/upload-pages-artifact@v3
         with:
           path: web/dist

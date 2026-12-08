@@ -102,7 +102,38 @@ export async function connectFetcher(url: string): Promise<string> {
 export const disconnectFetcher = () => setSettings({ fetcher: undefined })
 
 /** Fetches public pages or photos through the helper, a few at a time. Failures come back empty. */
+/** The overnight build runs on a server, which can open pages itself without the helper script. */
+export const fetchEnv: { direct?: boolean } = {}
+
+const b64 = (buf: ArrayBuffer) => {
+  const bytes = new Uint8Array(buf)
+  let bin = ''
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
+  return btoa(bin)
+}
+
+/** Opens pages and photos directly, six at a time, in the same shape the helper script returns. */
+async function fetchDirect(urls: string[], opts: { max?: number; text?: number }): Promise<Fetched[]> {
+  const out: Fetched[] = []
+  let next = 0
+  await Promise.all(Array.from({ length: Math.min(6, urls.length) }, async () => {
+    while (next < urls.length) {
+      const url = urls[next++]
+      try {
+        const r = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36', Accept: '*/*' }, redirect: 'follow', signal: AbortSignal.timeout(30000) })
+        const type = r.headers.get('content-type') ?? ''
+        const buf = await r.arrayBuffer()
+        if (type.startsWith('image/')) {
+          out.push(buf.byteLength > (opts.max ?? 2_500_000) ? { url, status: r.status, type, error: 'too_big' } : { url, status: r.status, type, data: b64(buf) })
+        } else out.push({ url, status: r.status, type, text: new TextDecoder().decode(buf).slice(0, opts.text ?? 400000) })
+      } catch (e) { out.push({ url, status: 0, error: String((e as Error)?.message ?? e).slice(0, 60) }) }
+    }
+  }))
+  return out
+}
+
 export async function fetchVia(urls: string[], opts: { batch?: number; max?: number; text?: number } = {}): Promise<Fetched[]> {
+  if (fetchEnv.direct) return urls.length ? fetchDirect(urls, opts) : []
   const link = getSettings().fetcher
   if (!link || !urls.length) return []
   const size = opts.batch ?? 8

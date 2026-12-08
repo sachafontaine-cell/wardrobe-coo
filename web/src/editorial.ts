@@ -1,6 +1,6 @@
-// Editorial photos for the Magazine. The photo helper script opens GQ's and Esquire's
-// style feeds (and a few menswear sites as backup), then the stories they list, and the
-// app picks out the outfit photos. Google search adds pages only where the key includes
+// Editorial photos for the Magazine. The photo helper script (or, overnight, GitHub)
+// opens the style feeds of GQ, Esquire, Mr Porter, Valet and Die, Workwear!, then the
+// stories they list, and the app picks out the outfit photos. Google search adds pages only where the key includes
 // it for free. Each look links back to the page it came from.
 import { generate, namesFor } from './gemini'
 import { fetchVia } from './fetcher'
@@ -21,7 +21,7 @@ const meta = (html: string, key: string) => {
   }
   return ''
 }
-const SKIP = /\.(svg|gif)(\?|$)|logo|icon|avatar|sprite|placeholder|blank|spacer|pixel|badge|banner|\/ads?\//i
+const SKIP = /\.(svg|gif)(\?|$)|logo|icon|avatar|sprite|placeholder|blank|spacer|pixel|badge|banner|qrcode|favicon|footer|\/ads?\//i
 
 /** The biggest entry in a srcset, if it says its width. */
 function bestSrc(set: string): { url: string; w: number } | undefined {
@@ -46,13 +46,14 @@ const absolute = (u: string, base: string) => {
   try { const x = new URL(u, base); return x.protocol === 'https:' || x.protocol === 'http:' ? x.toString() : '' } catch { return '' }
 }
 
-const CDN = /https?:(?:\\?\/){2}(?:media\.gq\.com|media\.gq-magazine\.co\.uk|hips\.hearstapps\.com|cache\.mrporter\.com)[^"'\s<>)\\]*(?:(?:\\u002F|\\\/)[^"'\s<>)\\]*)*/gi
+const CDN = /(?:https?:(?:\\?\/){2}(?:media\.gq\.com|media\.gq-magazine\.co\.uk|hips\.hearstapps\.com|cache\.mrporter\.com|www\.mrporter\.com(?=(?:\\u002F|\\?\/)content))|(?<=["'])(?:\\u002F|\\?\/)content(?:\\u002F|\\?\/)images(?:\\u002F|\\?\/)cms)[^"'\s<>)\\]*(?:(?:\\u002F|\\\/)[^"'\s<>)\\]*)*/gi
 
 /** Full-size gallery photos that GQ, Esquire and Mr Porter keep in the page's data, not in <img> tags. */
-export function galleryImages(html: string): string[] {
+export function galleryImages(html: string, base = 'https://www.mrporter.com/'): string[] {
   const best = new Map<string, { url: string; w: number }>()
   for (const raw of html.match(CDN) ?? []) {
-    const u = raw.replace(/\\u002F/gi, '/').replace(/\\\//g, '/').replace(/&amp;/g, '&')
+    const u = absolute(raw.replace(/\\u002F/gi, '/').replace(/\\\//g, '/').replace(/&amp;/g, '&'), base)
+    if (!u) continue
     if (!/\.(jpe?g|webp|png)(\?|$|%)/i.test(u) || SKIP.test(u)) continue
     let key = u, url = u, w = 0
     const gq = u.match(/^(https?:\/\/media\.gq(?:-magazine\.co\.uk|\.com)\/photos\/[0-9a-f]+)\/[^?]*?\/([^/?]+)$/i)
@@ -63,11 +64,17 @@ export function galleryImages(html: string): string[] {
       key = u.replace(/\?.*$/, '')
       url = `${key}?resize=1000:*`
       w = 1000
+    } else if (/\/content\/images\/cms\//i.test(u)) {
+      // Mr Porter: ".../photo.jpg/w400_q80.jpg" is a resized copy; ask for a large one.
+      key = u.replace(/\/w\d+_q\d+\.\w+$/i, '')
+      w = parseInt(u.match(/\/w(\d+)_q\d+\.\w+$/i)?.[1] ?? '0')
+      const ext = key.match(/\.(\w+)$/)?.[1] ?? 'jpg'
+      url = `${key}/w1200_q80.${ext}`
     } else key = u.replace(/\?.*$/, '')
     const prev = best.get(key)
     if (!prev || w > prev.w) best.set(key, { url, w })
   }
-  return [...best.values()].filter((b) => !b.w || b.w >= 500).map((b) => fullFrame(b.url))
+  return [...best.values()].filter((b) => !b.w || b.w >= 500 || b.url.includes('/content/images/cms/')).map((b) => fullFrame(b.url))
 }
 
 /** Reads a page's title, real address and its larger photos (share image first). */
@@ -97,7 +104,7 @@ export function readPage(html: string, fetchedUrl: string, maxImages = 12): Page
     if (!w && !set && !/\.(jpe?g|webp|png)(\?|$)/i.test(src)) continue
     add(src, attr(tag, 'alt'))
   }
-  for (const g of galleryImages(html)) {
+  for (const g of galleryImages(html, url)) {
     if (images.length >= maxImages) break
     add(g, '')
   }
@@ -108,14 +115,31 @@ export function readPage(html: string, fetchedUrl: string, maxImages = 12): Page
 }
 
 /** Style feeds the helper opens every issue. GQ and Esquire first; the rest back them up. */
-export const FEEDS: { site: string; url: string; only?: RegExp }[] = [
+/** `list`: a section page with no feed; its story links are the ones that match. */
+export const FEEDS: { site: string; url: string; only?: RegExp; list?: RegExp }[] = [
   { site: 'GQ', url: 'https://www.gq.com/feed/style/rss' },
   { site: 'Esquire', url: 'https://www.esquire.com/rss/style.xml/' },
+  { site: 'Mr Porter', url: 'https://www.mrporter.com/en-us/journal/fashion', list: /\/en-[a-z]{2}\/journal\/fashion\/[a-z0-9-]+-\d{6,}/g },
+  { site: 'Valet', url: 'https://www.valetmag.com/distribution/rss_style.xml', only: /\/style\// },
+  { site: 'Die, Workwear!', url: 'https://dieworkwear.com/feed/' },
   { site: 'GQ UK', url: 'https://www.gq-magazine.co.uk/feed/rss', only: /\/(fashion|style|gallery)\// },
   { site: 'Esquire UK', url: 'https://www.esquire.com/uk/rss/all.xml/', only: /\/style\// },
   { site: 'Permanent Style', url: 'https://www.permanentstyle.com/feed' },
-  { site: 'Put This On', url: 'https://putthison.com/feed/' },
 ]
+
+/** Story links on a section page that has no feed (Mr Porter's Journal), newest first, titles from their addresses. */
+export function listLinks(html: string, base: string, pattern: RegExp): FeedItem[] {
+  const seen = new Set<string>()
+  const out: FeedItem[] = []
+  for (const path of html.replace(/\\u002F/gi, '/').replace(/\\\//g, '/').match(pattern) ?? []) {
+    const link = absolute(path, base)
+    if (!link || seen.has(link)) continue
+    seen.add(link)
+    const slug = link.replace(/-\d{6,}$/, '').split('/').pop() ?? ''
+    out.push({ title: slug.replace(/-/g, ' '), link, images: [], date: 0 })
+  }
+  return out
+}
 
 export interface FeedItem { title: string; link: string; images: string[]; date: number }
 
@@ -141,7 +165,7 @@ export function parseFeed(xml: string): FeedItem[] {
   }).filter((i) => /^https?:\/\//.test(i.link))
 }
 
-const NOT_LOOKS = /red[- ]carpet|premiere|award|oscars|golden globes|grammys|met gala|best[- ]dressed|watch|fragrance|cologne|grooming|haircut|skincare|gift guide|deals?\b|sale\b|review/i
+const NOT_LOOKS = /red[- ]carpet|premiere|award|oscars|golden globes|grammys|met gala|best[- ]dressed|watch|fragrance|cologne|grooming|haircut|skincare|gift guide|gifts?\b|deals?\b|sales?\b|black friday|cyber monday|review|interview/i
 const LOOKS = /street style|outfit|how to wear|wear|look|style|lookbook|fashion week|pitti|menswear|suit|jacket|shorts|trousers|chinos|linen|layer/i
 
 /** The stories worth opening: newest first, outfit stories ahead of the rest, never red carpet or gift guides. */
@@ -213,7 +237,7 @@ export async function editorialPhotos(key: string, model: string, o: EditorialOp
   for (const f of FEEDS) {
     const r = feeds.find((x) => x.url === f.url)
     if (!r?.text || r.status >= 400) { miss(f.site, r?.status ?? 0); continue }
-    const items = pickItems(parseFeed(r.text), 4, f.only)
+    const items = pickItems(f.list ? listLinks(r.text, f.url, f.list) : parseFeed(r.text), 4, f.only)
     lastStats.feeds[f.site] = items.length
     for (const it of items) {
       const named = o.searches.find((s) => s.match && it.title.toLowerCase().includes(s.match.toLowerCase()))

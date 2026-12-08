@@ -13,7 +13,8 @@ export const ISSUE_DAYS = 3
 export const ISSUE_SIZE = 12
 
 /** `web`: how the magazine search went (only when the photo helper is set up); `fromWeb`: looks that came from it. */
-export interface Issue { n: number; built: string; looks: Look[]; web?: WebStats & { error?: string }; fromWeb?: number }
+/** `at`: when it was built; `nightly`: built overnight on GitHub rather than on the phone. */
+export interface Issue { n: number; built: string; looks: Look[]; web?: WebStats & { error?: string }; fromWeb?: number; at?: string; nightly?: boolean }
 /** A story's searches: Commons and Openverse need no setup; `web` runs only with the photo helper script. */
 export interface Story { section: string; commons?: string; openverse?: string; web: string; match?: string; icon?: boolean }
 
@@ -130,11 +131,12 @@ Answer only JSON: {"looks":[{"i":0,"keep":true,"score":8,"caption":"…","pieces
   }))
 }
 
-export interface BuildOpts { geminiKey: string; model: string; helper?: boolean; onStatus?: (s: string) => void }
+/** `prev`: the last issue, when it isn't on this device (overnight builds); `save`: keep it on this device. */
+export interface BuildOpts { geminiKey: string; model: string; helper?: boolean; onStatus?: (s: string) => void; prev?: Issue | null; save?: boolean; nightly?: boolean }
 
 /** Builds a new issue and saves it. */
 export async function buildIssue(p: Profile, o: BuildOpts, today = todayStr()): Promise<Issue> {
-  const prev = getIssue()
+  const prev = o.prev === undefined ? getIssue() : o.prev ?? undefined
   const n = (prev?.n ?? 0) + 1
   const stories = storiesFor(p, n, today)
   const fixed = stories.length
@@ -206,8 +208,8 @@ export async function buildIssue(p: Profile, o: BuildOpts, today = todayStr()): 
     }
   })
   const fromWeb = picked.filter((v) => web.includes(cands[v.i])).length
-  const issue: Issue = { n, built: today, looks, web: webStats, fromWeb }
-  cacheSet(KEY, issue)
+  const issue: Issue = { n, built: today, looks, web: webStats, fromWeb, at: new Date().toISOString(), ...(o.nightly ? { nightly: true } : {}) }
+  if (o.save !== false) cacheSet(KEY, issue)
   return issue
 }
 
@@ -236,8 +238,36 @@ export async function readiness(): Promise<Ready> {
 
 const friendly = (e: unknown): string => String((e as Error)?.message ?? e) || 'Couldn\'t build the issue.'
 
+const ADOPTED = 'magazine-nightly'
+/** The issue GitHub builds every night at about 2am Pacific, published beside the app. */
+export const NIGHTLY_URL = 'magazine.json'
+
+/** Tonight's issue replaces the phone's only if it's newer and hasn't been taken already. */
+export function shouldAdopt(local: Issue | undefined, remote: Issue, adopted?: string): boolean {
+  if (!remote?.at || !remote.looks?.length || adopted === remote.at) return false
+  return !local || (local.at ?? `${local.built}T00:00:00Z`) < remote.at
+}
+
+/** Takes tonight's issue if it's newer than the one on this phone. True if it did. */
+export async function syncNightly(): Promise<boolean> {
+  try {
+    const r = await fetch(NIGHTLY_URL, { cache: 'no-store' })
+    if (!r.ok) return false
+    const remote = await r.json() as Issue
+    if (!remote?.at || !Array.isArray(remote.looks) || !remote.looks.length) return false
+    const local = getIssue()
+    if (!shouldAdopt(local, remote, cacheGet<string>(ADOPTED))) return false
+    cacheSet(KEY, { ...remote, n: (local?.n ?? 0) + 1 })
+    cacheSet(ADOPTED, remote.at)
+    set({})
+    return true
+  } catch { return false }
+}
+
 /** Builds a new issue if one is due (or if forced). Safe to call often. */
 export async function ensureIssue(p: Profile, force = false): Promise<void> {
+  if (state.building) return
+  if (!force) await syncNightly()
   if (state.building || (!force && !issueDue(getIssue()))) return
   if ((await readiness()) !== 'ok') return
   const s = getSettings()

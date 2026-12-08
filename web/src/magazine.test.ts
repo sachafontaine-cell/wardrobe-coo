@@ -62,3 +62,17 @@ describe('choose with a minimum score', () => {
     expect(choose(v, () => 0, 12, 12, 1).map((x) => x.i)).toEqual([1, 0])
   })
 })
+
+describe('nightly issue', () => {
+  it('replaces the phone issue only when newer and not taken yet', async () => {
+    const { shouldAdopt } = await import('./magazine')
+    const look = { id: 'a' } as never
+    const remote = { n: 4, built: '2026-12-09', at: '2026-12-09T10:05:00Z', looks: [look] }
+    expect(shouldAdopt(undefined, remote)).toBe(true)
+    expect(shouldAdopt({ n: 7, built: '2026-12-08', at: '2026-12-08T21:00:00Z', looks: [] }, remote)).toBe(true)
+    expect(shouldAdopt({ n: 7, built: '2026-12-09', at: '2026-12-09T15:00:00Z', looks: [] }, remote)).toBe(false)
+    expect(shouldAdopt(undefined, remote, '2026-12-09T10:05:00Z')).toBe(false)
+    expect(shouldAdopt(undefined, { ...remote, looks: [] })).toBe(false)
+  })
+})
+
