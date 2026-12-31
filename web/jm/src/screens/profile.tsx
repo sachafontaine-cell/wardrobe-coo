@@ -44,10 +44,10 @@ export function Profile({ data, version, onCheckUpdate, onExport, onImport, onBa
       {!s.geminiKey && <GeminiCard connected={false} />}
 
       <div class="card">
+        {!profile.fitNotes.length && <button class="kv" onClick={() => setStarter(true)}><span>Starter notes</span><span class="v muted">Paste ›</span></button>}
         {SECTIONS.map((s) => (
           <button key={s.title} class="kv" onClick={() => setOpen(s)}><span>{s.title}</span><span class="v muted">{s.summary(profile)}{waiting(s) ? ' · to confirm' : ''} ›</span></button>
         ))}
-        {!profile.fitNotes.length && <button class="kv" onClick={() => setStarter(true)}><span>Starter notes</span><span class="v muted">Paste ›</span></button>}
       </div>
 
       <div class="card">

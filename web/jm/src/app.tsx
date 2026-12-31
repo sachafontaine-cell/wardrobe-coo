@@ -544,7 +544,7 @@ export function App() {
       </button>}
       {askSheet}
       {toast && <Toast text={toast.text} action={toast.action} onAction={() => { toast.run?.(); setToast(null) }} />}
-      <nav class="tabbar four">
+      <nav class="tabbar">
         {(['today', 'closet', 'shop', 'profile'] as Tab[]).map((t) => (
           <button key={t} class={`tab ${tab === t ? 'on' : ''}`} onClick={() => setTab(t)}>
             {Icons[t]}<span>{t === 'today' ? 'Today' : t === 'closet' ? 'Closet' : t === 'shop' ? 'Shop' : 'Profile'}</span>
