@@ -1,6 +1,6 @@
 import { useRef, useState } from 'preact/hooks'
 import { type AppData, type Profile as ProfileData, profileOf } from '../model'
-import { SECTIONS, SectionSheet } from './profileSections'
+import { SECTIONS, SectionSheet, StarterSheet } from './profileSections'
 import { nextReviewDate } from '../review'
 import { prettyDate } from '../dates'
 import { MODEL_LOGIC, pickModel, tagLog, testGemini, workingModel } from '../gemini'
@@ -25,6 +25,8 @@ interface Props {
 export function Profile({ data, version, onCheckUpdate, onExport, onImport, onBackupNow, onConnected, onProfile, onRunCheck, onFitCheck, today }: Props) {
   const profile = profileOf(data)
   const [open, setOpen] = useState<(typeof SECTIONS)[number] | null>(null)
+  const [starter, setStarter] = useState(false)
+  const waiting = (x: (typeof SECTIONS)[number]) => !!x.fields?.some((f) => profile.unconfirmed?.includes(f.key))
   const fileRef = useRef<HTMLInputElement>(null)
   const [status, setStatus] = useState('')
   const s = useSettings()
@@ -43,8 +45,9 @@ export function Profile({ data, version, onCheckUpdate, onExport, onImport, onBa
 
       <div class="card">
         {SECTIONS.map((s) => (
-          <button key={s.title} class="kv" onClick={() => setOpen(s)}><span>{s.title}</span><span class="v muted">{s.summary(profile)} ›</span></button>
+          <button key={s.title} class="kv" onClick={() => setOpen(s)}><span>{s.title}</span><span class="v muted">{s.summary(profile)}{waiting(s) ? ' · to confirm' : ''} ›</span></button>
         ))}
+        {!profile.fitNotes.length && <button class="kv" onClick={() => setStarter(true)}><span>Starter notes</span><span class="v muted">Paste ›</span></button>}
       </div>
 
       <div class="card">
@@ -83,6 +86,7 @@ export function Profile({ data, version, onCheckUpdate, onExport, onImport, onBa
         <div class="kv"><span class="k">Version</span><span class="v"><UpdateCheck version={version} onCheck={onCheckUpdate} /></span></div>
       </div>
 
+      {starter && <StarterSheet profile={profile} onClose={() => setStarter(false)} onSave={(p) => { onProfile(p); setStarter(false) }} />}
       {open && <SectionSheet section={open} profile={profile} onClose={() => setOpen(null)} onSave={(p) => { onProfile(p); setOpen(null) }} />}
     </div>
   )

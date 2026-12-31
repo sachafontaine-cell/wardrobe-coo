@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'preact/hooks'
 import { type AppData, profileOf } from '../model'
-import { type Found, type Need, askedFor, findPicks, foundFor, limitFor, needs, shopsUrl } from '../shop'
+import { type Found, type Need, askedFor, findPicks, foundFor, limitFor, needs, shopsUrl, toCheck } from '../shop'
 import { getSettings, useSettings } from '../settings'
 import { Crest } from '../ui'
 
@@ -62,7 +62,7 @@ export function Shop({ data, today, want, onWantDone, onSetup, onAdd, onHide, on
 
       {shown.length > 0 && <div class="label">Buy next</div>}
       {shown.map((n) => (
-        <NeedCard key={n.key} n={n} limit={limitFor(n, p)} country={p.location.country} found={open === n.key ? foundFor(n.key) : undefined} canFind={connected}
+        <NeedCard key={n.key} n={n} limit={limitFor(n, p)} check={toCheck(p, n.type).length > 0} onSizes={onSetup} country={p.location.country} found={open === n.key ? foundFor(n.key) : undefined} canFind={connected}
           busy={busy === n.key} blocked={!!busy} error={err?.key === n.key ? err.text : ''} onFind={(more) => find(n, more)}
           onReplaced={n.replaces && data.items.some((i) => i.id === n.replaces && i.status === 'ACTIVE') ? () => { onReplaced(n.replaces!); setAsked(null) } : undefined}
           onSkip={() => { onHide(n.key); if (asked?.key === n.key) setAsked(null) }} />
@@ -77,8 +77,8 @@ export function Shop({ data, today, want, onWantDone, onSetup, onAdd, onHide, on
   )
 }
 
-function NeedCard({ n, limit, country, found, canFind, busy, blocked, error, onFind, onReplaced, onSkip }: {
-  n: Need; limit?: number; country?: string; found?: Found; canFind: boolean; busy: boolean; blocked: boolean; error: string
+function NeedCard({ n, limit, check, onSizes, country, found, canFind, busy, blocked, error, onFind, onReplaced, onSkip }: {
+  n: Need; limit?: number; check: boolean; onSizes: () => void; country?: string; found?: Found; canFind: boolean; busy: boolean; blocked: boolean; error: string
   onFind: (more: boolean) => void; onReplaced?: () => void; onSkip: () => void
 }) {
   return (
@@ -102,6 +102,7 @@ function NeedCard({ n, limit, country, found, canFind, busy, blocked, error, onF
           <span class="pick-go">Prices ›</span>
         </a>
       ))}
+      {found && check && <button class="link" style={{ textAlign: 'left' }} onClick={onSizes}>Confirm your sizes before you order</button>}
       {found && <div class="muted" style={{ fontSize: 13 }}>I can't see today's prices or stock. Tap a pick to see both on Google Shopping{limit ? `, and skip it over $${limit}` : ''}.</div>}
       <div class="row" style={{ gap: 18 }}>
         {found && !busy && <button class="link" disabled={blocked} onClick={() => onFind(true)}>Show 3 others</button>}

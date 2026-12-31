@@ -23,12 +23,16 @@ const line = (i: Item) => [
 
 const list = (xs: string[]) => xs.join(', ') || 'not set'
 
+const NAMES: Record<string, string> = { heightFt: 'height', shirtSize: 'shirt size', poloSize: 'polo size', teeSize: 'tee size', pantSize: 'pant size', shortSize: 'short size', shoeSize: 'shoe size' }
+export const fieldName = (k: string) => NAMES[k] ?? k
+
 export function profileText(p: Profile): string {
   const h = p.heightFt ? `${p.heightFt}'${p.heightIn ?? 0}"` : 'height not set'
   return [
     `Body: ${h}, ${p.weightLb ? p.weightLb + ' lb' : 'weight not set'}, build ${p.build ?? 'not set'}, ${p.torso ?? 'proportions not set'}.`,
     `Sizes: chest ${p.chest ?? '?'}, waist ${p.waist ?? '?'}, inseam ${p.inseam ?? '?'}, neck ${p.neck ?? '?'}, sleeve ${p.sleeve ?? '?'}; shirt ${p.shirtSize ?? '?'}, polo ${p.poloSize ?? '?'}, tee ${p.teeSize ?? '?'}, pant ${p.pantSize ?? '?'}, short ${p.shortSize ?? '?'}, shoe ${p.shoeSize ?? '?'}.`,
-    `Fit: ${p.fitOverall}, ${p.pantBreak} break, ${p.rise} rise.`,
+    ...(p.unconfirmed?.length ? [`Not confirmed yet, may be off: ${p.unconfirmed.map(fieldName).join(', ')}.`] : []),
+    `Fit: ${p.fitOverall}, ${p.pantBreak} break, ${p.rise} rise.${p.fitNotes.length ? ` Fit notes: ${p.fitNotes.join(' ')}` : ''}`,
     hasPalette(p)
       ? `Colors${p.colorSeason ? ` (${p.colorSeason})` : ''}: core ${list(p.coreColors)}; accents ${list(p.accentColors)} (max one per outfit); avoid near face ${list(p.avoidColors)}${p.blackRule ? '; no black near the face (fine for shoes, belts, pants)' : ''}. Max 3 colors per outfit.`
       : `Colors: no palette set${p.avoidColors.length ? `; avoid near face ${p.avoidColors.join(', ')}` : ''}${p.blackRule ? '; no black near the face' : ''}. Max 3 colors per outfit.`,
@@ -58,6 +62,7 @@ How to write:
 
 Duties:
 - Shopping: high quality, stylish, not expensive. Name exact products he can buy where he lives, usually sold under his limit for that type, in a cut that suits his measurements. Write every product as {{Brand Product name}}: the app turns that into a link to today's shops and prices. Never write a web address. Don't state a price, discount or stock as fact: you can't see today's. Reject near-duplicates.
+- Fit: use his measurements and fit notes to choose cuts. Say what a cut does well; never comment on his body or weight.
 - Speak plainly about a worn-out piece when it matters to the answer, once, without lecturing.
 - Packing: list from the closet by day for the trip's weather (search the forecast) and length. Use [[IDs]].
 - Visual board: one outfit per life context from the closet, one line each.

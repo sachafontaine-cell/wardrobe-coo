@@ -3,6 +3,7 @@ import { SEASONS_12, seasonByName } from '../seasons'
 import { useState } from 'preact/hooks'
 import { type Profile, TYPES } from '../model'
 import { budgetLabel } from '../shop'
+import { applyStarter, parseStarter } from '../starter'
 import { geocode } from '../weather'
 import { Chip, Chips, Sheet } from '../ui'
 
@@ -25,12 +26,12 @@ export const SECTIONS: Section[] = [
     fields: [
       { kind: 'num', key: 'heightFt', label: 'Height (ft)', unit: 'ft' }, { kind: 'num', key: 'heightIn', label: 'Height (in)', unit: 'in' },
       { kind: 'num', key: 'weightLb', label: 'Weight', unit: 'lb' },
-      { kind: 'one', key: 'build', label: 'Build', options: ['Slim', 'Average', 'Athletic', 'Broad', 'Stocky'] },
+      { kind: 'one', key: 'build', label: 'Build', options: ['Slim', 'Average', 'Athletic', 'Broad'] },
       { kind: 'one', key: 'torso', label: 'Torso vs legs', options: ['Short torso', 'Balanced', 'Long torso'] },
     ],
   },
   {
-    title: 'Sizes', summary: (p) => join([p.waist && `${p.waist}″ waist`, p.poloSize && `polo ${p.poloSize}`, p.shoeSize && `shoe ${p.shoeSize}`]) || 'Not set',
+    title: 'Sizes', summary: (p) => join([p.waist && `${p.waist}″ waist`, p.inseam && `${p.inseam}″ inseam`, p.poloSize && `polo ${p.poloSize}`, p.shoeSize && `shoe ${p.shoeSize}`]) || 'Not set',
     fields: [
       { kind: 'num', key: 'chest', label: 'Chest', unit: 'in', step: 0.5 }, { kind: 'num', key: 'waist', label: 'Waist', unit: 'in', step: 0.5 },
       { kind: 'num', key: 'inseam', label: 'Inseam', unit: 'in', step: 0.5 }, { kind: 'num', key: 'neck', label: 'Neck', unit: 'in', step: 0.5 },
@@ -46,6 +47,7 @@ export const SECTIONS: Section[] = [
       { kind: 'one', key: 'fitOverall', label: 'Overall fit', options: ['Trim', 'Tailored', 'Regular', 'Relaxed'] },
       { kind: 'one', key: 'pantBreak', label: 'Pant break', options: ['None', 'Slight', 'Full'] },
       { kind: 'one', key: 'rise', label: 'Rise', options: ['Low', 'Mid', 'Mid-high', 'High'] },
+      { kind: 'list', key: 'fitNotes', label: 'Fit notes' },
     ],
   },
   {
@@ -84,6 +86,10 @@ export function SectionSheet({ section, profile, onSave, onClose }: { section: S
   const [busy, setBusy] = useState(false)
   const set = (k: keyof Profile, v: unknown) => setP({ ...p, [k]: v })
 
+  const isOpen = (k: string) => (p.unconfirmed ?? []).includes(k)
+  // Saving a section means he has looked at it, so nothing in it is waiting to be confirmed.
+  const done = (x: Profile) => onSave({ ...x, unconfirmed: (x.unconfirmed ?? []).filter((k) => !section.fields?.some((f) => f.key === k)) })
+
   const save = async () => {
     if (section.custom === 'mix') {
       const total = Object.values(p.lifeMix).reduce((a, b) => a + b, 0)
@@ -95,9 +101,9 @@ export function SectionSheet({ section, profile, onSave, onClose }: { section: S
       const hit = await geocode(p.location.name).catch(() => undefined)
       setBusy(false)
       if (!hit) { setErr("Couldn't find that place. Try “City, Province”."); return }
-      onSave({ ...p, location: hit }); return
+      done({ ...p, location: hit }); return
     }
-    onSave(p)
+    done(p)
   }
 
   return (
@@ -121,7 +127,8 @@ export function SectionSheet({ section, profile, onSave, onClose }: { section: S
           </div>
         )
       })()}
-      {section.fields?.map((f) => <FieldEditor key={String(f.key)} f={f} value={p[f.key]} onChange={(v) => set(f.key, v)} />)}
+      {section.fields?.some((f) => isOpen(f.key)) && <div class="muted">Check the ones marked “to confirm”, then save.</div>}
+      {section.fields?.map((f) => <FieldEditor key={String(f.key)} f={isOpen(f.key) ? { ...f, label: `${f.label} · to confirm` } : f} value={p[f.key]} onChange={(v) => set(f.key, v)} />)}
       {section.custom === 'mix' && (
         <div class="stack" style={{ gap: 10 }}>
           <div class="muted">How your weeks split. Used to balance the closet.</div>
@@ -205,5 +212,31 @@ function ListEditor({ label, value, onChange }: { label: string; value: string[]
         <button class="btn btn-secondary btn-sm press" onClick={add}>Add</button>
       </div>
     </div>
+  )
+}
+
+/** Paste starter notes: read on this phone only, and never over something he set himself. */
+export function StarterSheet({ profile, onSave, onClose }: { profile: Profile; onSave: (p: Profile) => void; onClose: () => void }) {
+  const [text, setText] = useState('')
+  const [msg, setMsg] = useState('')
+  const [busy, setBusy] = useState(false)
+  const load = async () => {
+    const s = parseStarter(text)
+    if (!s.count) { setMsg("I can't read that. Copy the whole message and paste it again."); return }
+    let next = applyStarter(profile, s)
+    if (s.city && !profile.location.name) {
+      setBusy(true); setMsg('Finding your city…')
+      const hit = await geocode(s.city).catch(() => undefined)
+      setBusy(false)
+      if (hit) next = { ...next, location: hit }
+    }
+    onSave(next)
+  }
+  return (
+    <Sheet title="Starter notes" onClose={onClose} foot={<button class="btn btn-primary press grow" disabled={busy || !text.trim()} onClick={load}>Add to my profile</button>}>
+      <div class="muted">Paste the whole message with your sizes and fit notes. You can change any of it after.</div>
+      <textarea class="field" rows={10} placeholder="Paste here" value={text} onInput={(e) => setText((e.target as HTMLTextAreaElement).value)} />
+      {msg && <div class="muted">{msg}</div>}
+    </Sheet>
   )
 }

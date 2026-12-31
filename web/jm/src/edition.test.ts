@@ -7,7 +7,8 @@ import { whereAmI } from './install'
 import { type ColorFamily, type Item, type ItemType, defaultProfile, emptyData, emptyPrefs } from './model'
 import { pick } from './picker'
 import { SEASONS_12 } from './seasons'
-import { askedFor, cleanPicks, needs, shopPrompt, shopsUrl, typeOf } from './shop'
+import { askedFor, cleanPicks, needs, shopPrompt, shopsUrl, toCheck, typeOf } from './shop'
+import { applyStarter, parseStarter } from './starter'
 import { noteFor, notesLeft, wornText } from './wear'
 import { parseWeather, viewWeather } from './weather'
 
@@ -136,5 +137,30 @@ describe('where it opens', () => {
     expect(whereAmI(chrome, 'iPhone', 5, false)).toMatchObject({ ios: true, safari: false })
     expect(whereAmI(icon, 'iPhone', 5, true)).toMatchObject({ ios: true, standalone: true })
     expect(whereAmI('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Version/27.0 Safari/605.1.15', 'MacIntel', 0, false).ios).toBe(false)
+  })
+})
+
+describe('starter notes', () => {
+  // Made-up numbers: the real notes are private and never go in this repository.
+  const note = "Starter notes\nCity: Springfield, IL\nHeight: 6’1.5” (to confirm)\n• Waist: 33 (to confirm)\n- Inseam: 34\nTops: M (to confirm)\nRise: mid-high\nFit: Regular\nShow off: Long legs.\nLength: Hem to one light break.\nHello there: ignore me\nWaist size 99"
+  it('reads a pasted message, smart quotes and all', () => {
+    const s = parseStarter(note)
+    expect(s.city).toBe('Springfield, IL')
+    expect(s.patch).toMatchObject({ heightFt: 6, heightIn: 1.5, waist: 33, inseam: 34, shirtSize: 'M', poloSize: 'M', teeSize: 'M', rise: 'Mid-high', fitOverall: 'Regular', fitNotes: ['Show off: Long legs.', 'Length: Hem to one light break.'] })
+    expect(s.unconfirmed.sort()).toEqual(['heightFt', 'poloSize', 'shirtSize', 'teeSize', 'waist'])
+    expect(parseStarter('hi, how are you?').count).toBe(0)
+  })
+  it('never overwrites what he set himself', () => {
+    const p = applyStarter({ ...defaultProfile(), waist: 34, rise: 'High' }, parseStarter(note))
+    expect(p).toMatchObject({ waist: 34, rise: 'High', inseam: 34, heightFt: 6 })
+    expect(p.unconfirmed).not.toContain('waist')
+  })
+  it('tells the shopper what is a guess, and asks him to check the sizes that matter', () => {
+    const d = { ...emptyData(), profile: applyStarter(defaultProfile(), parseStarter(note)) }
+    const t = shopPrompt(askedFor('dark jeans'), d)
+    expect(t).toContain('may be off: height, waist')
+    expect(t).toContain('Fit notes: Show off: Long legs.')
+    expect(toCheck(d.profile, 'PANT')).toEqual(['waist'])
+    expect(toCheck(d.profile, 'SHOE')).toEqual([])
   })
 })

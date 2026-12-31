@@ -185,6 +185,10 @@ export interface Profile {
   /** The most to spend on one piece, by type, in local dollars. */
   budget: Record<ItemType, number>
   fitHistory: FitEntry[]
+  /** What a good fit means for him, in words. */
+  fitNotes: string[]
+  /** Fields filled from starter notes that he hasn't checked yet. */
+  unconfirmed?: string[]
 }
 
 /** Good quality without designer prices. Changed in Profile, Budget. */
@@ -202,7 +206,7 @@ export const defaultProfile = (): Profile => ({
   brands1: [], brands2: [], brands3: [],
   lifeMix: { WFH: 45, FAMILY: 35, ACTIVE: 10, EXEC: 5, DATE: 5 },
   location: { name: '', lat: 0, lon: 0 },
-  fitHistory: [],
+  fitHistory: [], fitNotes: [],
   budget: defaultBudget(),
 })
 

@@ -57,7 +57,7 @@ What makes a good pick, in this order:
 1. Quality that lasts: sturdy fabric with real weight, strong stitching, shape kept after many washes. Mid-weight or heavier denim, dense cotton tees and knits, real leather or solid soles. No thin fast fashion.
 2. Stylish now: clean, modern and grown-up, dark or versatile colors, no big logos, no fads.
 3. Fair price: ${limit ? `its normal full price must be under $${limit}${c ? ` in ${c.money}` : ''}` : 'solid mid-range, never designer prices'}. Good value over prestige. Prefer a lower price when quality is equal.
-4. Right for his body: pick a cut made for his height, build and measurements (rise, room in the seat and thigh, leg shape, body and sleeve length), in a size and length that maker really offers. Never mention his body or weight; just say what the cut does well.
+4. Right for his body: pick a cut made for his height, build and measurements (rise, room in the seat and thigh, leg shape, body and sleeve length), in a size and length that maker really offers. Follow his fit notes. Never mention his body or weight; just say what the cut does well.
 5. Sold in ${c ? c.name : p.location.name || 'his country'} by well-known shops or the brand's own site${p.location.country === 'CA' ? '. Prefer brands that sell in Canada without import fees' : ''}.
 
 Real, current products only: exact brand and model names you are sure of, from core lines that stay in the range year after year. Three different brands. If unsure a product exists, choose another.
@@ -93,6 +93,14 @@ export function cleanPicks(raw: unknown, skip: string[] = []): Pick[] {
     const size = s(o.size, 30)
     return [{ brand, product, why, ...(size && !/^(n\/?a|none|unknown|not set|empty)$/i.test(size) ? { size } : {}) }]
   }).slice(0, 3)
+}
+
+/** Sizes this kind of piece depends on that he hasn't checked yet. */
+export function toCheck(p: Profile, type?: ItemType): string[] {
+  const legs = ['waist', 'inseam', 'pantSize', 'shortSize']
+  const top = ['chest', 'neck', 'sleeve', 'shirtSize', 'poloSize', 'teeSize']
+  const keys = type === 'SHOE' ? ['shoeSize'] : type === 'ACCESSORY' ? [] : type && ['PANT', 'SHORT', 'SWIM'].includes(type) ? legs : type && ['TEE', 'POLO', 'SHIRT', 'LAYER'].includes(type) ? top : [...legs, ...top]
+  return (p.unconfirmed ?? []).filter((k) => keys.includes(k))
 }
 
 /** Google Shopping for one exact product, in the owner's country: live prices, stock and shops. */
