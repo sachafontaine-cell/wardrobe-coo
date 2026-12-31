@@ -7,7 +7,7 @@ import preact from '@preact/preset-vite'
 import { VitePWA } from 'vite-plugin-pwa'
 
 const at = (p: string) => fileURLToPath(new URL(p, import.meta.url))
-const base = process.env.TEST_COPY ? '/wardrobe-coo/iphone/' : '/wardrobe-coo/jm/'
+const base = '/wardrobe-coo/jm/'
 
 export default defineConfig({
   root: at('.'),
@@ -45,5 +45,5 @@ export default defineConfig({
       },
     }),
   ],
-  build: { target: 'es2022', cssCodeSplit: false, modulePreload: false, outDir: at(process.env.TEST_COPY ? '../dist/iphone' : '../dist/jm'), emptyOutDir: true },
+  build: { target: 'es2022', cssCodeSplit: false, modulePreload: false, outDir: at('../dist/jm'), emptyOutDir: true },
 })
