@@ -1,0 +1,140 @@
+// What makes this edition Jean-Marie's own: a blank start, separate storage, honest shopping,
+// rare "too worn" notes, a real winter, and the Home Screen page on an iPhone.
+import { describe, expect, it } from 'vitest'
+import { systemPrompt } from './ask'
+import { promptFor } from './gemini'
+import { whereAmI } from './install'
+import { type ColorFamily, type Item, type ItemType, defaultProfile, emptyData, emptyPrefs } from './model'
+import { pick } from './picker'
+import { SEASONS_12 } from './seasons'
+import { askedFor, cleanPicks, needs, shopPrompt, shopsUrl, typeOf } from './shop'
+import { noteFor, notesLeft, wornText } from './wear'
+import { parseWeather, viewWeather } from './weather'
+
+const item = (id: string, type: ItemType, colorFamily: ColorFamily, extra: Partial<Item> = {}): Item => ({
+  id, name: id, type, colorFamily, contexts: [], fabrics: [], hero: false, paletteFail: false, condition: 'GOOD', status: 'ACTIVE',
+  hasPhoto: false, added: '2027-01-01', eligibleDaysUnworn: 0, ...extra,
+})
+const src = Object.entries(import.meta.glob<string>(['./**/*.ts', './**/*.tsx', '!./**/*.test.ts'], { query: '?raw', import: 'default', eager: true }))
+
+describe('nobody else in it', () => {
+  it('reads the source', () => { expect(src.length).toBeGreaterThan(30) })
+  it('gives a first name and nothing else about anyone', () => {
+    for (const [f, s] of src) expect(s.match(/sacha|la jolla|san diego|silver fox|marine layer/i), f).toBeNull()
+  })
+  it('never touches the main app\'s storage or its published issue', () => {
+    for (const [f, s] of src) {
+      expect(s.match(/['"`]wardrobe-coo['":]/), f).toBeNull()
+      expect(s.includes('magazine.json'), f).toBe(false)
+    }
+  })
+  it('a blank profile makes no claims in any prompt', () => {
+    const d = emptyData()
+    const p = defaultProfile()
+    const all = [systemPrompt(d, { date: '2027-01-02', occasion: 'WFH' }), promptFor(p), shopPrompt(askedFor('dark jeans'), d)]
+    for (const t of all) expect(t).not.toMatch(/undefined|autumn|null|: ,|: \.|is \./i)
+    expect(all[0]).toContain('no palette set')
+    expect(all[1]).toContain('paletteFail: always false')
+  })
+  it('a chosen season reaches the prompts', () => {
+    const s = SEASONS_12.find((x) => x.name === 'True Winter')!
+    const p = { ...defaultProfile(), colorSeason: s.name, coreColors: s.core, accentColors: s.accent, avoidColors: s.avoid }
+    expect(promptFor(p)).toContain('palette is True Winter')
+  })
+})
+
+describe('shop', () => {
+  const closet = (extra: Item[] = []) => ({ ...emptyData(), items: [...Array.from({ length: 8 }, (_, k) => item(`TEE-00${k + 1}`, 'TEE', 'GREY')), ...extra] })
+  it('stays quiet about gaps until the closet is in, then lists three things at most, worn-out pieces first', () => {
+    expect(needs({ ...emptyData(), items: [item('TEE-001', 'TEE', 'GREY')] }, '2027-01-02')).toEqual([])
+    const n = needs(closet([item('PANT-001', 'PANT', 'DENIM', { name: 'Dark jeans', condition: 'WORN', wornNote: 'worn-through knee' })]), '2027-01-02')
+    expect(n).toHaveLength(3)
+    expect(n[0]).toMatchObject({ key: 'replace:PANT-001', title: 'Dark jeans', why: 'Too worn: worn-through knee' })
+    expect(n.filter((x) => x.type === 'PANT')).toHaveLength(1)
+  })
+  it('hides what was put off', () => {
+    const d = closet([item('PANT-001', 'PANT', 'DENIM', { condition: 'WORN' })])
+    d.prefs.shopHide = { 'replace:PANT-001': '2027-02-01' }
+    expect(needs(d, '2027-01-02').some((n) => n.key === 'replace:PANT-001')).toBe(false)
+    expect(needs(d, '2027-02-02')[0].key).toBe('replace:PANT-001')
+  })
+  it('knows what kind of piece is asked for', () => {
+    expect(['thick dark jeans', 'swim shorts', 'shorts', 'sweatshirt', 'T-shirt', 'oxford shirt', 'winter boots', 'something nice'].map(typeOf)).toEqual(['PANT', 'SWIM', 'SHORT', 'LAYER', 'TEE', 'SHIRT', 'SHOE', undefined])
+  })
+  it('asks for quality under his own limit, in his country\'s money', () => {
+    const d = emptyData()
+    d.profile = { ...defaultProfile(), location: { name: 'Somewhere', lat: 1, lon: 1, country: 'CA' } }
+    const t = shopPrompt(askedFor('dark jeans'), d)
+    expect(t).toContain('under $140 in Canadian dollars')
+    expect(t).toContain('"dark jeans"')
+    expect(t).toContain('never state a price')
+  })
+  it('never shows a price or an address the model made up', () => {
+    const p = cleanPicks({ picks: [
+      { brand: 'Acme', product: 'Acme Heavy Jean, indigo', why: 'Dense 14 oz denim holds its shape. On sale for $89.', size: '34x30' },
+      { brand: 'Acme', product: 'Heavy Jean, indigo', why: 'Same one again.' }, { brand: 'Other', product: 'www.other.com jean', why: 'x' }, { brand: 'Third', product: 'Straight Jean', why: 'Sturdy.', size: 'N/A' }] })
+    expect(p).toEqual([{ brand: 'Acme', product: 'Heavy Jean, indigo', why: 'Dense 14 oz denim holds its shape.', size: '34x30' }, { brand: 'Third', product: 'Straight Jean', why: 'Sturdy.' }])
+    expect(cleanPicks(undefined)).toEqual([])
+  })
+  it('opens live shops for the exact product', () => {
+    expect(shopsUrl({ brand: 'Acme', product: 'Heavy Jean' }, 'CA')).toBe('https://www.google.com/search?q=Acme+Heavy+Jean&tbm=shop&gl=ca')
+  })
+})
+
+describe('too worn', () => {
+  const today = '2027-01-10'
+  it('notes only clear damage, the worst two at most', () => {
+    const batch = [{ key: 'a', wear: 8 }, { key: 'b', wear: 7 }, { key: 'c', wear: 10 }, { key: 'd', wear: 9 }, { key: 'e' }]
+    expect([...noteFor(batch, [], today)]).toEqual(['c', 'd'])
+    expect([...noteFor(batch, ['2027-01-06'], today)]).toEqual(['c'])
+    expect([...noteFor(batch, ['2027-01-06', '2027-01-09'], today)]).toEqual([])
+    expect([...noteFor([{ key: 'a', wear: 9, wearOk: true }, { key: 'b', wear: 9, noted: true }], [], today)]).toEqual([])
+  })
+  it('two a week', () => {
+    expect(notesLeft(['2027-01-01', '2027-01-03', '2027-01-04'], today)).toBe(1)
+    expect(notesLeft([], today)).toBe(2)
+  })
+  it('says it plainly', () => {
+    expect(wornText('frayed collar.')).toBe('Too worn: frayed collar. Time to replace it.')
+    expect(wornText()).toBe('Too worn. Time to replace it.')
+  })
+  it('wears a worn-out piece only when there is nothing better', () => {
+    const c = [item('TEE-001', 'TEE', 'GREY', { condition: 'WORN' }), item('TEE-002', 'TEE', 'GREY', { lastWorn: '2027-01-09' }), item('PANT-001', 'PANT', 'DENIM'), item('SHOE-001', 'SHOE', 'BLACK')]
+    const cond = { band: 'WARM', layer: 'NONE', rainy: false, known: true } as const
+    expect(pick(c, [], emptyPrefs(), today, 'WFH', cond).outfits[0].topId).toBe('TEE-002')
+    expect(pick([c[0], c[2], c[3]], [], emptyPrefs(), today, 'WFH', cond).outfits[0].topId).toBe('TEE-001')
+  })
+})
+
+describe('winter', () => {
+  const time = Array.from({ length: 48 }, (_, h) => `2027-01-0${h < 24 ? 1 : 2}T${String(h % 24).padStart(2, '0')}:00`)
+  const w = viewWeather(parseWeather({ hourly: { time, temperature_2m: time.map(() => -12), precipitation_probability: time.map(() => 60) } }, '2027-01-02'))
+  const cond = { band: w.band, layer: w.layer, rainy: w.rainy, cold: w.cold, known: true }
+  it('says snow, and asks for a warm layer', () => {
+    expect(w).toMatchObject({ band: 'COOL', layer: 'WARM', cold: true })
+    expect(w.summary).toBe('-12→-12°C · 60% snow')
+  })
+  it('puts the heaviest layer first', () => {
+    const closet = [item('TEE-001', 'TEE', 'GREY', { weight: 'MID' }), item('PANT-001', 'PANT', 'DENIM'), item('SHOE-001', 'SHOE', 'BLACK'),
+      item('LAYER-001', 'LAYER', 'NAVY', { weight: 'MID', lastWorn: undefined }), item('LAYER-002', 'LAYER', 'BLACK', { weight: 'HEAVY', lastWorn: '2026-12-30' })]
+    expect(pick(closet, [], emptyPrefs(), '2027-01-02', 'WFH', cond).outfits[0].layerId).toBe('LAYER-002')
+  })
+  it('still dresses him when every top is lightweight', () => {
+    const closet = [item('TEE-001', 'TEE', 'BLACK', { weight: 'LIGHT' }), item('PANT-001', 'PANT', 'DENIM'), item('SHOE-001', 'SHOE', 'BLACK')]
+    const r = pick(closet, [], emptyPrefs(), '2027-01-02', 'WFH', cond)
+    expect(r.outfits).toHaveLength(1)
+    expect(r.note).toBe('Closest weight you have for today.')
+  })
+})
+
+describe('where it opens', () => {
+  const safari = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.0 Mobile/15E148 Safari/604.1'
+  const chrome = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/143.0 Mobile/15E148 Safari/604.1'
+  const icon = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148'
+  it('knows Safari, other iPhone browsers, the Home Screen icon and a computer', () => {
+    expect(whereAmI(safari, 'iPhone', 5, false)).toEqual({ ios: true, standalone: false, safari: true })
+    expect(whereAmI(chrome, 'iPhone', 5, false)).toMatchObject({ ios: true, safari: false })
+    expect(whereAmI(icon, 'iPhone', 5, true)).toMatchObject({ ios: true, standalone: true })
+    expect(whereAmI('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Version/27.0 Safari/605.1.15', 'MacIntel', 0, false).ios).toBe(false)
+  })
+})
