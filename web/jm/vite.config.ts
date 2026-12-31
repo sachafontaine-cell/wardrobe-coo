@@ -7,10 +7,11 @@ import preact from '@preact/preset-vite'
 import { VitePWA } from 'vite-plugin-pwa'
 
 const at = (p: string) => fileURLToPath(new URL(p, import.meta.url))
-const base = '/wardrobe-coo/jm/'
+const base = process.env.TEST_COPY ? '/wardrobe-coo/iphone/' : '/wardrobe-coo/jm/'
 
 export default defineConfig({
   root: at('.'),
+  define: { __TEST_PHONE__: JSON.stringify(!!process.env.TEST_COPY) },
   base,
   publicDir: at('./public'),
   plugins: [
@@ -47,5 +48,5 @@ export default defineConfig({
     // main.tsx adds the manifest itself, except on an iPhone.
     { name: 'no-static-manifest', enforce: 'post', transformIndexHtml: { order: 'post', handler: (html) => html.replace(/<link rel="manifest"[^>]*>/, '') } },
   ],
-  build: { target: 'es2022', cssCodeSplit: false, modulePreload: false, outDir: at('../dist/jm'), emptyOutDir: true },
+  build: { target: 'es2022', cssCodeSplit: false, modulePreload: false, outDir: at(process.env.TEST_COPY ? '../dist/iphone' : '../dist/jm'), emptyOutDir: true },
 })

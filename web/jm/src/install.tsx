@@ -14,7 +14,8 @@ export function whereAmI(ua: string, platform: string, touch: number, standalone
   return { ios, standalone, safari }
 }
 
-export const here = (): Where => whereAmI(navigator.userAgent, navigator.platform, navigator.maxTouchPoints,
+declare const __TEST_PHONE__: boolean
+export const here = (): Where => typeof __TEST_PHONE__ !== 'undefined' && __TEST_PHONE__ ? { ios: true, standalone: location.search.includes('icon'), safari: true } : whereAmI(navigator.userAgent, navigator.platform, navigator.maxTouchPoints,
   (navigator as { standalone?: boolean }).standalone === true || matchMedia('(display-mode: standalone)').matches)
 
 const Glyph = ({ d, label }: { d: string; label: string }) => (
