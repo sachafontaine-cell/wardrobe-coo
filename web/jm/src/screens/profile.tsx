@@ -19,10 +19,12 @@ interface Props {
   onProfile: (p: ProfileData) => void
   onRunCheck: () => void
   onFitCheck: () => void
+  /** iPhone browser only: opens the Home Screen steps. */
+  onHome?: () => void
   today: string
 }
 
-export function Profile({ data, version, onCheckUpdate, onExport, onImport, onBackupNow, onConnected, onProfile, onRunCheck, onFitCheck, today }: Props) {
+export function Profile({ data, version, onCheckUpdate, onExport, onImport, onBackupNow, onConnected, onProfile, onRunCheck, onFitCheck, onHome, today }: Props) {
   const profile = profileOf(data)
   const [open, setOpen] = useState<(typeof SECTIONS)[number] | null>(null)
   const [starter, setStarter] = useState(false)
@@ -41,7 +43,12 @@ export function Profile({ data, version, onCheckUpdate, onExport, onImport, onBa
         </div>
       </div>
 
-      {!s.geminiKey && <GeminiCard connected={false} />}
+      {!s.geminiKey && (onHome ? (
+        <button class="card card-pad stack press" style={{ gap: 2, textAlign: 'left' }} onClick={onHome}>
+          <span style={{ fontWeight: 600 }}>Add to your Home Screen first ›</span>
+          <span class="muted">Then paste the Gemini key there. It doesn't move over from the browser.</span>
+        </button>
+      ) : <GeminiCard connected={false} />)}
 
       <div class="card">
         {!profile.fitNotes.length && <button class="kv" onClick={() => setStarter(true)}><span>Starter notes</span><span class="v muted">Paste ›</span></button>}

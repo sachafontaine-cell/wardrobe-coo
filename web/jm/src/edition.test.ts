@@ -8,8 +8,8 @@ import { type ColorFamily, type Item, type ItemType, defaultProfile, emptyData, 
 import { pick } from './picker'
 import { SEASONS_12 } from './seasons'
 import { askedFor, cleanPicks, needs, shopPrompt, shopsUrl, toCheck, typeOf } from './shop'
-import { applyStarter, parseStarter } from './starter'
-import { noteFor, notesLeft, wornText } from './wear'
+import { applyStarter, linkFor, notesIn, parseStarter } from './starter'
+import { nextNote, noteFor, notesLeft, perWeek, wornText } from './wear'
 import { parseWeather, viewWeather } from './weather'
 
 const item = (id: string, type: ItemType, colorFamily: ColorFamily, extra: Partial<Item> = {}): Item => ({
@@ -84,16 +84,33 @@ describe('shop', () => {
 
 describe('too worn', () => {
   const today = '2027-01-10'
-  it('notes only clear damage, the worst two at most', () => {
-    const batch = [{ key: 'a', wear: 8 }, { key: 'b', wear: 7 }, { key: 'c', wear: 10 }, { key: 'd', wear: 9 }, { key: 'e' }]
-    expect([...noteFor(batch, [], today)]).toEqual(['c', 'd'])
-    expect([...noteFor(batch, ['2027-01-06'], today)]).toEqual(['c'])
-    expect([...noteFor(batch, ['2027-01-06', '2027-01-09'], today)]).toEqual([])
-    expect([...noteFor([{ key: 'a', wear: 9, wearOk: true }, { key: 'b', wear: 9, noted: true }], [], today)]).toEqual([])
+  it('notes only what is clearly worn out, the worst first', () => {
+    const batch = [{ key: 'a', wear: 9 }, { key: 'b', wear: 8 }, { key: 'c', wear: 10 }, { key: 'd', wear: 9 }, { key: 'e' }]
+    expect([...noteFor(batch, 1)]).toEqual(['c'])
+    expect([...noteFor(batch, 2)]).toEqual(['c', 'a'])
+    expect([...noteFor(batch, 0)]).toEqual([])
+    expect([...noteFor([{ key: 'a', wear: 9, wearOk: true }, { key: 'b', wear: 9, noted: true }], 2)]).toEqual([])
   })
-  it('two a week', () => {
-    expect(notesLeft(['2027-01-01', '2027-01-03', '2027-01-04'], today)).toBe(1)
-    expect(notesLeft([], today)).toBe(2)
+  it('one a week for nine months from his first piece, then two', () => {
+    expect(perWeek(undefined, today)).toBe(1)
+    expect(['2027-01-01', '2027-09-30', '2027-10-01', '2028-05-01'].map((d) => perWeek('2027-01-01', d))).toEqual([1, 1, 2, 2])
+    expect(notesLeft([], '2027-01-01', today)).toBe(1)
+    expect(notesLeft(['2027-01-04'], '2027-01-01', today)).toBe(0)
+    expect(notesLeft(['2027-01-03'], '2027-01-01', today)).toBe(1)
+    expect(notesLeft(['2027-11-01'], '2027-01-01', '2027-11-03')).toBe(1)
+    expect(notesLeft(['2027-11-01', '2027-11-02'], '2027-01-01', '2027-11-03')).toBe(0)
+  })
+  it('lets the others wait, one a week, and never mentions them before their turn', () => {
+    let d = { ...emptyData(), items: [
+      item('TEE-001', 'TEE', 'GREY', { wearWaiting: 9, wornNote: 'thin elbows' }), item('TEE-002', 'TEE', 'GREY', { wearWaiting: 10, wornNote: 'torn hem' }),
+      item('PANT-001', 'PANT', 'DENIM', { condition: 'WORN' })] }
+    d.prefs.wornAlerts = ['2027-01-08']
+    expect(nextNote(d, today)).toBe(d)
+    expect(needs(d, today).map((n) => n.key)).toEqual(['replace:PANT-001'])
+    d = nextNote(d, '2027-01-15')
+    expect(d.items.map((i) => [i.condition, i.notedOn])).toEqual([['GOOD', undefined], ['WORN', '2027-01-15'], ['WORN', undefined]])
+    expect(nextNote(d, '2027-01-16')).toBe(d)
+    expect(nextNote(d, '2027-01-22').items[0].condition).toBe('WORN')
   })
   it('says it plainly', () => {
     expect(wornText('frayed collar.')).toBe('Too worn: frayed collar. Time to replace it.')
@@ -162,5 +179,14 @@ describe('starter notes', () => {
     expect(t).toContain('Fit notes: Show off: Long legs.')
     expect(toCheck(d.profile, 'PANT')).toEqual(['waist'])
     expect(toCheck(d.profile, 'SHOE')).toEqual([])
+  })
+  it('travels in a link, accents and all, with the city ready to use', () => {
+    const text = "City:Zoë Town, Somewhere @39.8,-89.65,US\nHeight:6'1\"?\nWaist:33?\nInseam:34"
+    const link = 'https://example.com/app/' + linkFor(text)
+    expect(notesIn(link)).toBe(text)
+    expect(notesIn('https://example.com/app/#s=%%%')).toBeUndefined()
+    const p = applyStarter(defaultProfile(), parseStarter(link))
+    expect(p).toMatchObject({ heightFt: 6, heightIn: 1, waist: 33, inseam: 34, location: { name: 'Zoë Town, Somewhere', lat: 39.8, lon: -89.65, country: 'US' } })
+    expect(p.unconfirmed).toEqual(['heightFt', 'waist'])
   })
 })

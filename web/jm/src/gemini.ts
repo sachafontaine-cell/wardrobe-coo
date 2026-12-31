@@ -1,5 +1,6 @@
 // Gemini tagging: one garment photo (plus any label photos) in, closet fields out.
 import { COLORS, FABRICS, FITS, FORMALITIES, OCCASIONS, PATTERNS, SEASONS, TYPES, WEIGHTS, type Profile, defaultProfile, hasPalette } from './model'
+import { TOO_WORN } from './wear'
 import type { ColorFamily, Fabric, Fit, Formality, ItemType, Occasion, Pattern, Season, Weight } from './model'
 
 import { decode, toJpeg } from './canvas'
@@ -324,8 +325,8 @@ contexts: where it fits, from ${list(OCCASIONS)}. EXEC = important meetings and 
 hero: true if people would notice it repeating: a strong accent color such as red, rust, burgundy or bright blue, any pattern beyond solid or subtle texture, a visible logo, or a standout piece.
 paletteFail: ${hasPalette(p) ? `the owner's palette${p.colorSeason ? ` is ${p.colorSeason}` : ''}. In palette: ${p.coreColors.join(', ')}; accents ${p.accentColors.join(', ') || 'none'}. Avoid near the face: ${[...p.avoidColors, ...(p.blackRule ? ['black'] : [])].join(', ') || 'nothing'}. Tops and layers clearly outside the palette fail. Bottoms and shoes only fail for brights or loud patterns.` : 'always false: the owner has not chosen a palette.'}
 failReason: 8 words or fewer, only when paletteFail is true.
-wear: how worn out it looks, 0 to 10. 0-3 = like new or lightly used. 4-7 = ordinary wear: slight fading, a few pills, soft creases. 8-10 = should be replaced: a hole or tear, a frayed or stretched-out collar or cuff, heavy pilling, obvious fading or yellowing, a set-in stain, thin or shiny fabric, a cracked or split sole. Give 8 or more only when the damage is plainly visible in the photo. Wrinkles, shadows, a blurry photo, or distressing and washes that are part of the design are not wear. If unsure, give 5 or less.
-wearNote: only when wear is 8 or more: the damage you can see, 6 words or fewer, lowercase, e.g. "frayed collar and thin elbows".
+wear: how worn out it looks, 0 to 10. 0-3 = like new or lightly used. 4-6 = ordinary wear: slight fading, a few pills, soft creases. 7-8 = showing its age but still fine to wear: noticeable fading, some pilling, a small mark. 9-10 = clearly worn out and needs to be replaced: a hole or tear, a frayed or stretched-out collar or cuff, a large set-in stain, fabric worn thin, a cracked or split sole. Give 9 or more only when the damage is plain to see in the photo and a stylish friend would say to stop wearing it. Wrinkles, shadows, a blurry photo, or distressing and washes that are part of the design are not wear. If unsure, give 5 or less.
+wearNote: only when wear is 9 or more: the damage you can see, 6 words or fewer, lowercase, e.g. "frayed collar and thin elbows".
 
 Keep every text value short (care: 12 words or fewer, in English). Answer with the JSON object once, with no extra spaces or line breaks.`
 
@@ -416,7 +417,7 @@ function clean(raw: Record<string, unknown>): Tagging {
     season: one(SEASONS, raw.season), contexts: many(OCCASIONS, raw.contexts), hero: bool(raw.hero), paletteFail: bool(raw.paletteFail),
     failReason: raw.paletteFail === true ? str(raw.failReason, 60) : undefined,
     wear: Number.isFinite(Number(raw.wear)) && raw.wear !== null && raw.wear !== '' ? Math.min(10, Math.max(0, Math.round(Number(raw.wear)))) : undefined,
-    wearNote: Number(raw.wear) >= 8 ? str(raw.wearNote, 60) : undefined,
+    wearNote: Number(raw.wear) >= TOO_WORN ? str(raw.wearNote, 60) : undefined,
   }
   if (!t.colorFamily) {
     const words = `${t.exactColor ?? ''} ${t.name ?? ''}`.toLowerCase()

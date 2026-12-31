@@ -93,6 +93,10 @@ export interface Item {
   condition: Condition
   /** What the photo showed when it was judged too worn, e.g. "frayed collar". */
   wornNote?: string
+  /** Worn out, but its note is waiting for a free week. The higher, the worse. */
+  wearWaiting?: number
+  /** The day Today first told him it is too worn. Cleared once he has dealt with it. */
+  notedOn?: string
   status: Status
   brand?: string
   exactColor?: string
@@ -158,7 +162,7 @@ export interface Prefs {
   checkSnoozeUntil?: string
   reviewsDone?: string[]
   tonight?: { date: string; text: string }
-  /** Days a "too worn" note was shown, so there are never more than a couple a week. */
+  /** Days a "too worn" note was shown, so there are never more than the week allows. */
   wornAlerts?: string[]
   /** Shopping suggestions put off, until this date. */
   shopHide?: Record<string, string>

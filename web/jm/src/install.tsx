@@ -1,9 +1,9 @@
-// iPhone only: a page that says "add me to your Home Screen" in place of the app.
+// iPhone only: how to add the app to the Home Screen, and why it matters there.
 // iOS keeps a Home Screen app's storage apart from Safari's, and may clear Safari's after a
-// week away. A closet started in Safari would seem to vanish, so the app only opens from
-// its icon. On a computer or an Android phone it opens anywhere.
+// week away. So the app opens anywhere, but asks to be on the Home Screen before anything
+// that would be lost: photographing clothes or pasting the Gemini key.
 import { useState } from 'preact/hooks'
-import { Crest } from './ui'
+import { Sheet } from './ui'
 
 export interface Where { ios: boolean; standalone: boolean; safari: boolean }
 
@@ -22,32 +22,26 @@ const Glyph = ({ d, label }: { d: string; label: string }) => (
 )
 const ShareIcon = () => <Glyph label="Share" d="M12 15V3 M8 7l4-4 4 4 M7 11H5v10h14V11h-2" />
 
-export function Install({ safari }: { safari: boolean }) {
+export function HomeSheet({ safari, onClose, onAnyway }: { safari: boolean; onClose: () => void; onAnyway: () => void }) {
   const [copied, setCopied] = useState('')
-  const url = location.origin + location.pathname
-  const copy = async () => { try { await navigator.clipboard.writeText(url); setCopied('Copied ✓') } catch { setCopied('Press and hold the link to copy it') } }
+  // The whole address, with the part after # that carries his notes.
+  const copy = async () => { try { await navigator.clipboard.writeText(location.href); setCopied('Copied ✓') } catch { setCopied('Copy it from the address bar') } }
   return (
-    <div class="shell">
-      <div class="main stack" style={{ gap: 18 }}>
-        <div class="row"><Crest /><h1 class="title grow">Jean-Marie's Wardrobe</h1></div>
-        {safari ? <>
-          <div class="headline">Add it to your Home Screen</div>
-          <ol class="steps install">
-            <li>Tap the menu button beside the address, then <b>Share</b>. If you already see <ShareIcon />, tap that.</li>
-            <li>Scroll down and tap <b>Add to Home Screen</b>.</li>
-            <li>Keep <b>Open as Web App</b> on, and tap <b>Add</b>.</li>
-            <li>Open <b>JM Wardrobe</b> from your Home Screen.</li>
-          </ol>
-          <div class="muted">Your closet is saved inside that app, so it always opens from its icon.</div>
-        </> : <>
-          <div class="headline">Open this page in Safari</div>
-          <ol class="steps install">
-            <li><button class="link" style={{ fontSize: 17 }} onClick={copy}>{copied || 'Copy the link'}</button></li>
-            <li>Open <b>Safari</b> and paste it in the address bar.</li>
-          </ol>
-          <div class="muted" style={{ wordBreak: 'break-all', userSelect: 'text', WebkitUserSelect: 'text' }}>{url}</div>
-        </>}
-      </div>
-    </div>
+    <Sheet title="Add to your Home Screen" onClose={onClose} foot={<button class="btn btn-secondary press grow" onClick={onAnyway}>Use it here anyway</button>}>
+      {safari ? (
+        <ol class="steps install">
+          <li>Tap the menu button beside the address, then <b>Share</b>. If you already see <ShareIcon />, tap that.</li>
+          <li>Scroll down and tap <b>Add to Home Screen</b>, then <b>Add</b>.</li>
+          <li>Open <b>JM Wardrobe</b> from your Home Screen.</li>
+        </ol>
+      ) : (
+        <ol class="steps install">
+          <li><button class="link" style={{ fontSize: 17 }} onClick={copy}>{copied || 'Copy the link'}</button></li>
+          <li>Open <b>Safari</b> and paste it in the address bar.</li>
+          <li>Tap this card there for the next steps.</li>
+        </ol>
+      )}
+      <div class="muted">Your clothes stay safe in the Home Screen app. The browser can clear them after a week, and they don't move over.</div>
+    </Sheet>
   )
 }

@@ -127,7 +127,7 @@ export function score(pieces: Item[], occasion: Occasion, today: string): number
   }
   harmony = Math.min(1, Math.max(0, harmony))
   const fit = avg(pieces.map((p) => formalityFit(p.formality, occasion)))
-  const tired = pieces.some((p) => p.condition === 'WORN') ? 0.3 : 0 // worn-out pieces only when there's nothing better
+  const tired = pieces.some((p) => p.condition === 'WORN' || p.wearWaiting) ? 0.3 : 0 // worn-out pieces only when there's nothing better
   return 0.45 * fresh + 0.35 * harmony + 0.2 * fit - tired
 }
 

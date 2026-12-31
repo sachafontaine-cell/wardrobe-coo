@@ -6,10 +6,10 @@ import { Picture } from '../ui'
 import { noteFor, wornText } from '../wear'
 import { TagEditor } from './tagEditor'
 
-interface Props { existing: Item[]; onAddMore: () => void; onSave: (keys: string[]) => void; onBack: () => void; onSetup: () => void; noteDates?: string[]; today: string; onNoted: (n: number) => void; onFindNew: (key: string) => void }
+interface Props { existing: Item[]; onAddMore: () => void; onSave: (keys: string[]) => void; onBack: () => void; onSetup: () => void; notesLeft: number; onNoted: (n: number) => void; onFindNew: (key: string) => void }
 
 /** The "To review" queue. Saved on the phone; tagging keeps going if you leave. */
-export function Review({ existing, onAddMore, onSave, onBack, onSetup, noteDates, today, onNoted, onFindNew }: Props) {
+export function Review({ existing, onAddMore, onSave, onBack, onSetup, notesLeft, onNoted, onFindNew }: Props) {
   const drafts = useDrafts()
   const ready = drafts.filter(canSave)
   const busy = drafts.filter((d) => d.tagging === 'busy' || (!d.photo && !d.failed)).length
@@ -17,7 +17,7 @@ export function Review({ existing, onAddMore, onSave, onBack, onSetup, noteDates
   // Once the whole batch is read, the worst pieces get the note, within the week's limit.
   useEffect(() => {
     if (busy) return
-    const keys = noteFor(drafts, noteDates, today)
+    const keys = noteFor(drafts, notesLeft)
     if (!keys.size) return
     keys.forEach((k) => patch(k, { noted: true }))
     onNoted(keys.size)

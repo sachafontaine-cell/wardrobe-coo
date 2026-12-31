@@ -224,7 +224,7 @@ export function StarterSheet({ profile, onSave, onClose }: { profile: Profile; o
     const s = parseStarter(text)
     if (!s.count) { setMsg("I can't read that. Copy the whole message and paste it again."); return }
     let next = applyStarter(profile, s)
-    if (s.city && !profile.location.name) {
+    if (s.city && !s.place && !profile.location.name) {
       setBusy(true); setMsg('Finding your city…')
       const hit = await geocode(s.city).catch(() => undefined)
       setBusy(false)
@@ -234,7 +234,7 @@ export function StarterSheet({ profile, onSave, onClose }: { profile: Profile; o
   }
   return (
     <Sheet title="Starter notes" onClose={onClose} foot={<button class="btn btn-primary press grow" disabled={busy || !text.trim()} onClick={load}>Add to my profile</button>}>
-      <div class="muted">Paste the whole message with your sizes and fit notes. You can change any of it after.</div>
+      <div class="muted">Paste your setup link, or a message with your sizes and fit notes. You can change any of it after.</div>
       <textarea class="field" rows={10} placeholder="Paste here" value={text} onInput={(e) => setText((e.target as HTMLTextAreaElement).value)} />
       {msg && <div class="muted">{msg}</div>}
     </Sheet>

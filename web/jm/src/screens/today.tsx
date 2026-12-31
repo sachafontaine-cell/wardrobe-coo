@@ -25,9 +25,12 @@ interface Props {
   tonight?: string
   check?: { text: string; onOpen: () => void; onHide: () => void }
   toReview?: { text: string; onOpen: () => void }
+  /** iPhone browser only: opens the Home Screen steps. */
+  onHome?: () => void
+  worn?: { text: string; onFind: () => void; onFine: () => void }
 }
 
-export function Today({ data, today, ctx, setup, onSetup, onHideSetup, loadFailed, onOk, onUndo, onSwap, onSwapTile, onOccasion, onAdd, backup, tonight, check, toReview }: Props) {
+export function Today({ data, today, ctx, setup, onSetup, onHideSetup, loadFailed, onOk, onUndo, onSwap, onSwapTile, onOccasion, onAdd, backup, tonight, check, toReview, onHome, worn }: Props) {
   const items = new Map(data.items.map((i) => [i.id, i]))
   const pick = data.prefs.todayPick?.date === today ? data.prefs.todayPick : undefined
   const outfit = shownOutfit(data, today)
@@ -48,6 +51,13 @@ export function Today({ data, today, ctx, setup, onSetup, onHideSetup, loadFaile
         </div>
       </div>
 
+      {onHome && (
+        <button class="card card-pad stack press" style={{ gap: 2, textAlign: 'left' }} onClick={onHome}>
+          <span style={{ fontWeight: 600 }}>Welcome, Jean-Marie. Your app is ready</span>
+          <span class="muted">Add it to your Home Screen before you add clothes ›</span>
+        </button>
+      )}
+
       {setup.length > 0 && (
         <div class="card card-pad row" style={{ gap: 8, padding: '10px 6px 10px 14px' }}>
           <button class="grow" style={{ textAlign: 'left' }} onClick={onSetup}>
@@ -59,6 +69,16 @@ export function Today({ data, today, ctx, setup, onSetup, onHideSetup, loadFaile
       )}
 
       {toReview && <ReviewBanner {...toReview} />}
+
+      {worn && (
+        <div class="worn stack" style={{ gap: 10 }}>
+          <div style={{ fontWeight: 600 }}>{worn.text}</div>
+          <div class="row" style={{ gap: 8 }}>
+            <button class="btn btn-primary btn-sm press grow" onClick={worn.onFind}>Find a new one</button>
+            <button class="btn btn-secondary btn-sm press" onClick={worn.onFine}>It's fine</button>
+          </div>
+        </div>
+      )}
 
       {check && (
         <div class="banner">

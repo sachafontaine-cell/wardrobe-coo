@@ -32,8 +32,8 @@ export function flaggedItems(items: Item[], reviewDate: string, fit = ''): Flag[
   for (const i of items) {
     if (i.status !== 'ACTIVE' || (i.keptUntil && i.keptUntil > reviewDate)) continue
     let reason = ''
-    if (i.condition === 'WORN') reason = `Too worn${i.wornNote ? `: ${i.wornNote}` : ''}`
-    else if (i.condition === 'FADING') reason = 'Fading'
+    if (i.condition === 'WORN') continue // he has had its note, and Shop has it
+    if (i.condition === 'FADING') reason = 'Fading'
     else if (i.paletteFail) reason = `Off palette${i.failReason ? `: ${i.failReason}` : ''}`
     else if (fit === 'Tailored' && i.fit === 'TRIM' && i.type !== 'ACCESSORY' && i.type !== 'SHOE') reason = 'Trim cut: may cling. Try on.'
     else if (i.eligibleDaysUnworn >= 90 && !NO_UNWORN_FLAG.includes(i.type)) reason = `Unworn ${i.eligibleDaysUnworn} suitable days`

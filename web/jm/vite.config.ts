@@ -44,6 +44,8 @@ export default defineConfig({
         clientsClaim: true,
       },
     }),
+    // main.tsx adds the manifest itself, except on an iPhone.
+    { name: 'no-static-manifest', enforce: 'post', transformIndexHtml: { order: 'post', handler: (html) => html.replace(/<link rel="manifest"[^>]*>/, '') } },
   ],
   build: { target: 'es2022', cssCodeSplit: false, modulePreload: false, outDir: at('../dist/jm'), emptyOutDir: true },
 })

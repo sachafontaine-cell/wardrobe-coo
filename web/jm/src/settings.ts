@@ -9,6 +9,10 @@ export interface Settings {
   modelLogic?: number
   google?: GoogleLink
   setupHidden?: boolean
+  /** On an iPhone: he chose to use it in the browser, not from the Home Screen. */
+  inBrowser?: boolean
+  /** The setup link whose notes are already in the profile. */
+  starter?: string
 }
 
 const KEY = 'wardrobe-coo-jm:settings'

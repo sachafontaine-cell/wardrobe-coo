@@ -27,7 +27,8 @@ import { Review } from './screens/review'
 import { Profile } from './screens/profile'
 import { Shop } from './screens/shop'
 import { type Need, needFor } from './shop'
-import { isTooWorn, notesLeft, wornText } from './wear'
+import { isTooWorn, logNotes, nextNote, notesLeftIn, wornText } from './wear'
+import { HomeSheet, here } from './install'
 
 const VERSION = '1.0'
 
@@ -42,7 +43,7 @@ export function refreshDay(): string {
   update((d) => {
     const m = Ops.dailyMaintenance(d, today)
     expired = m.expired
-    return Ops.ensurePick(m.data, today, getContext().cond)
+    return Ops.ensurePick(nextNote(m.data, today), today, getContext().cond)
   })
   expired.forEach((id) => deletePhotos(id))
   return today
@@ -142,7 +143,7 @@ export function App() {
     if (q.get('tab') === 'shop') setTab('shop')
     if (q.get('add')) startAdd()
     else if (q.get('ask')) openAsk()
-    if (q.toString()) history.replaceState(history.state, '', location.pathname)
+    if (q.toString()) history.replaceState(history.state, '', location.pathname + location.hash)
   }, [])
 
   useEffect(() => {
@@ -185,7 +186,13 @@ export function App() {
   const goShop = (n?: Need) => { const depth = stack.length; if (depth) { setStack([]); history.go(-depth) } setWant(n); setTab('shop') }
   const goSetup = () => { const depth = stack.length; if (depth) { setStack([]); history.go(-depth) } setTab('profile') }
 
+  // On an iPhone, outside the Home Screen app: nothing that would be lost starts here unasked.
+  const [at] = useState(here)
+  const [homeSheet, setHomeSheet] = useState(false)
+  const loose = at.ios && !at.standalone && !settings.inBrowser
+
   const startAdd = () => {
+    if (loose) { setHomeSheet(true); return }
     const d = getDrafts()
     setCamBase({ count: d.length, labels: d.reduce((n, x) => n + x.labels.length + x.labelsPending, 0) })
     push({ kind: 'camera' })
@@ -310,7 +317,7 @@ export function App() {
   }
 
   /** Remembers the days "too worn" notes were shown, to keep them rare. */
-  const noteShown = (n: number) => update((d) => ({ ...d, prefs: { ...d.prefs, wornAlerts: [...(d.prefs.wornAlerts ?? []), ...Array<string>(n).fill(todayStr())].slice(-20) } }))
+  const noteShown = (n: number) => update((d) => logNotes(d, n, todayStr()))
 
   /** Looks right: these drafts join the closet. */
   const saveDrafts = async (keys: string[], thenShop = false) => {
@@ -329,7 +336,7 @@ export function App() {
         type: d.type!, contexts: d.contexts, weight: d.weight, formality: d.formality, colorFamily: d.colorFamily, exactColor: d.exactColor,
         pattern: d.pattern, fabrics: d.fabrics, blend: d.blend, brand: d.brand, size: d.size, care: d.care, labels: d.labels.length || undefined, fit: d.fit, season: d.season,
         hero: d.hero, paletteFail: d.paletteFail, failReason: d.paletteFail ? d.failReason : undefined,
-        condition: isTooWorn(d) ? 'WORN' : 'GOOD', wornNote: isTooWorn(d) ? d.wearNote : undefined,
+        condition: isTooWorn(d) && d.noted ? 'WORN' : 'GOOD', wornNote: isTooWorn(d) ? d.wearNote : undefined, wearWaiting: isTooWorn(d) && !d.noted ? d.wear : undefined,
         status: 'ACTIVE', hasPhoto: true, added: day, eligibleDaysUnworn: 0,
       })
     }
@@ -374,8 +381,10 @@ export function App() {
       const t = await tagQueued(s.geminiKey, s.geminiModel, photo, labels, profileOf(getData()), { onStatus })
       update((d) => ({ ...d, items: d.items.map((i) => (i.id === id ? mergeTagging(i, t, labels.length > 0) : i)) }))
       const now = getData()
-      if (isTooWorn(t) && item.condition !== 'WORN' && notesLeft(now.prefs.wornAlerts, todayStr())) {
-        update((d) => ({ ...d, items: d.items.map((i) => (i.id === id ? { ...i, condition: 'WORN', wornNote: t.wearNote } : i)) }))
+      if (isTooWorn(t) && item.condition !== 'WORN') {
+        const tell = notesLeftIn(now, todayStr()) > 0
+        update((d) => ({ ...d, items: d.items.map((i) => (i.id === id ? { ...i, wornNote: t.wearNote, ...(tell ? { condition: 'WORN' as const, wearWaiting: undefined } : { wearWaiting: t.wear }) } : i)) }))
+        if (!tell) return 'Filled in the empty fields.'
         noteShown(1)
         return wornText(t.wearNote)
       }
@@ -474,7 +483,7 @@ export function App() {
   if (screen?.kind === 'review') {
     return <>
       <Review existing={data.items} onAddMore={startAdd} onSave={(keys) => saveDrafts(keys)} onBack={pop} onSetup={goSetup}
-        noteDates={data.prefs.wornAlerts} today={today} onNoted={noteShown} onFindNew={(key) => saveDrafts([key], true)} />
+        notesLeft={notesLeftIn(data, today)} onNoted={noteShown} onFindNew={(key) => saveDrafts([key], true)} />
       {toast && <Toast text={toast.text} action={toast.action} onAction={() => { toast.run?.(); setToast(null) }} />}
     </>
   }
@@ -502,7 +511,9 @@ export function App() {
   }
 
   // ---- Tabs ----
-  const setup = settings.setupHidden ? [] : [!settings.geminiKey && 'Connect Gemini', ctx.noCity && 'City', !profileOf(data).heightFt && 'Body and sizes'].filter(Boolean) as string[]
+  const worn = data.items.find((i) => i.notedOn && i.condition === 'WORN' && i.status === 'ACTIVE')
+  const wornDone = (id: string, more: Partial<Item> = {}) => update((d) => ({ ...d, items: d.items.map((i) => (i.id === id ? { ...i, notedOn: undefined, ...more } : i)) }))
+  const setup = settings.setupHidden || loose ? [] : [!settings.geminiKey && 'Connect Gemini', ctx.noCity && 'City', !profileOf(data).heightFt && 'Body and sizes'].filter(Boolean) as string[]
   return (
     <div class="shell">
       {tab === 'today' && <Today data={data} today={today} ctx={ctx} loadFailed={loadFailed}
@@ -512,7 +523,10 @@ export function App() {
         onSwap={() => update((d) => Ops.swapOutfit(d, today))}
         onSwapTile={(s) => update((d) => Ops.swapTile(d, today, s, cond))}
         onOccasion={(o) => update((d) => Ops.ensurePick(Ops.setOccasion(d, today, o), today, cond))}
-        onAdd={startAdd} toReview={toReview}
+        onAdd={startAdd} toReview={toReview} onHome={loose ? () => setHomeSheet(true) : undefined}
+        worn={worn && { text: `${worn.name}. ${wornText(worn.wornNote)}`,
+          onFind: () => { wornDone(worn.id); goShop(needFor(worn)) },
+          onFine: () => wornDone(worn.id, { condition: 'GOOD', wornNote: undefined }) }}
         tonight={data.prefs.tonight?.date === today ? data.prefs.tonight.text : undefined}
         check={check.showBanner ? { text: `${check.big ? 'Closet review' : 'Closet check'} · ${check.flags.length} item${check.flags.length === 1 ? '' : 's'}`, onOpen: () => push({ kind: 'check' }), onHide: () => update((d) => ({ ...d, prefs: { ...d.prefs, checkSnoozeUntil: addDays(today, 5) } })) } : undefined}
         backup={backupDue && !settings.google ? {
@@ -531,7 +545,7 @@ export function App() {
           update((d) => Ops.ensurePick(Ops.donate(d, id, today), today, cond))
           setToast({ text: `${name} is out of your closet`, action: 'Undo', run: () => update((d) => Ops.ensurePick(Ops.restore(d, id), today, cond)) })
         }} />}
-      {tab === 'profile' && <Profile data={data} version={VERSION} onCheckUpdate={checkForUpdate} onExport={exportBackup} onImport={importBackup} today={today}
+      {tab === 'profile' && <Profile data={data} onHome={loose ? () => setHomeSheet(true) : undefined} version={VERSION} onCheckUpdate={checkForUpdate} onExport={exportBackup} onImport={importBackup} today={today}
         onBackupNow={backupToDrive} onConnected={() => { refreshContext(true).then(autoBackup) }}
         onProfile={(p) => {
           const moved = p.location.lat !== profileOf(getData()).location.lat
@@ -543,6 +557,7 @@ export function App() {
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z" /></svg>
       </button>}
       {askSheet}
+      {homeSheet && <HomeSheet safari={at.safari} onClose={() => setHomeSheet(false)} onAnyway={() => { setSettings({ inBrowser: true }); setHomeSheet(false) }} />}
       {toast && <Toast text={toast.text} action={toast.action} onAction={() => { toast.run?.(); setToast(null) }} />}
       <nav class="tabbar">
         {(['today', 'closet', 'shop', 'profile'] as Tab[]).map((t) => (
