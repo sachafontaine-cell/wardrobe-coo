@@ -38,6 +38,10 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run build
+      # The iPhone edition: a separate, blank copy at /wardrobe-coo/iphone/. If it fails to build, the main app still goes out.
+      - name: iPhone edition
+        continue-on-error: true
+        run: npx tsc --noEmit -p iphone && npx vite build -c iphone/vite.config.ts
       # The Magazine: a new issue on the nightly run; otherwise keep the one already published.
       - name: Magazine issue
         env:
